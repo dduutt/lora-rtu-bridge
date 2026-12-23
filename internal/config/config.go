@@ -41,6 +41,20 @@ type Config struct {
 	DrainWindow          time.Duration `yaml:"drain_window"`
 	InterRequestGap      time.Duration `yaml:"inter_request_gap"`
 	ClientReadTimeout    time.Duration `yaml:"client_read_timeout"`
+	WebListen            string        `yaml:"web_listen"`
+	WebPassword          string        `yaml:"web_password"`
+}
+
+// RouteRow represents one raw CSV row (including disabled rows) for Web editing.
+type RouteRow struct {
+	GatewayName string `json:"gateway_name"`
+	GatewayID   string `json:"gateway_id"`
+	GatewayPort int    `json:"gateway_port"`
+	UnitID      int    `json:"unit_id"`
+	NodeName    string `json:"node_name"`
+	NodeID      string `json:"node_id"`
+	MeterAddr   int    `json:"meter_addr"`
+	Enabled     bool   `json:"enabled"`
 }
 
 type Route struct {
@@ -111,6 +125,17 @@ func ParseConfig(data []byte) (Config, error) {
 	}
 	if cfg.ClientReadTimeout <= 0 {
 		return Config{}, fmt.Errorf("client_read_timeout must be > 0, got %s", cfg.ClientReadTimeout)
+	}
+	cfg.WebListen = strings.TrimSpace(cfg.WebListen)
+	if cfg.WebListen != "" {
+		webPort, err := ParseListenPort(cfg.WebListen)
+		if err != nil {
+			return Config{}, fmt.Errorf("invalid web_listen %q: %w", cfg.WebListen, err)
+		}
+		gwPort, _ := ParseListenPort(cfg.GatewayListen)
+		if webPort == gwPort {
+			return Config{}, fmt.Errorf("web_listen port %d conflicts with gateway_listen port", webPort)
+		}
 	}
 	return cfg, nil
 }
@@ -206,7 +231,70 @@ func LoadRoutes(path string, gwListenPort int) ([]*GatewayConfig, error) {
 	return ParseRoutes(data, gwListenPort)
 }
 
+func parseHex4(s string) ([4]byte, error) {
+	var out [4]byte
+	s = strings.TrimSpace(s)
+	if len(s) != 8 {
+		return out, fmt.Errorf("expected 8 hex chars, got %q", s)
+	}
+	b, err := hex.DecodeString(s)
+	if err != nil {
+		return out, fmt.Errorf("invalid hex %q: %w", s, err)
+	}
+	copy(out[:], b)
+	return out, nil
+}
+
+// LoadRouteRows reads all rows (including disabled entries) from routes.csv.
+func LoadRouteRows(path string, gwListenPort int) ([]RouteRow, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read routes %s: %w", path, err)
+	}
+	return ParseRouteRows(data, gwListenPort)
+}
+
+// ParseRouteRows validates CSV data and returns all rows (enabled and disabled).
+func ParseRouteRows(data []byte, gwListenPort int) ([]RouteRow, error) {
+	_, rows, err := parseRoutesInternal(data, gwListenPort)
+	return rows, err
+}
+
+// FormatRoutesCSV serializes RouteRow entries into normalized routes.csv bytes.
+func FormatRoutesCSV(rows []RouteRow) []byte {
+	var buf bytes.Buffer
+	w := csv.NewWriter(&buf)
+	_ = w.Write(expectedCSVHeader)
+	for _, row := range rows {
+		enabled := "0"
+		if row.Enabled {
+			enabled = "1"
+		}
+		meterAddr := row.MeterAddr
+		if meterAddr == 0 {
+			meterAddr = 1
+		}
+		_ = w.Write([]string{
+			strings.TrimSpace(row.GatewayName),
+			strings.ToUpper(strings.TrimSpace(row.GatewayID)),
+			strconv.Itoa(row.GatewayPort),
+			strconv.Itoa(row.UnitID),
+			strings.TrimSpace(row.NodeName),
+			strings.ToUpper(strings.TrimSpace(row.NodeID)),
+			strconv.Itoa(meterAddr),
+			enabled,
+		})
+	}
+	w.Flush()
+	return buf.Bytes()
+}
+
 func ParseRoutes(data []byte, gwListenPort int) ([]*GatewayConfig, error) {
+	gws, _, err := parseRoutesInternal(data, gwListenPort)
+	return gws, err
+}
+
+func parseRoutesInternal(data []byte, gwListenPort int) ([]*GatewayConfig, []RouteRow, error) {
 	data = bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF}) // strip UTF-8 BOM
 	r := csv.NewReader(bytes.NewReader(data))
 	r.FieldsPerRecord = -1
@@ -214,19 +302,19 @@ func ParseRoutes(data []byte, gwListenPort int) ([]*GatewayConfig, error) {
 
 	records, err := r.ReadAll()
 	if err != nil {
-		return nil, fmt.Errorf("parse routes csv: %w", err)
+		return nil, nil, fmt.Errorf("parse routes csv: %w", err)
 	}
 	if len(records) == 0 {
-		return nil, errors.New("routes csv is empty")
+		return nil, nil, errors.New("routes csv is empty")
 	}
 
 	header := records[0]
 	if len(header) != len(expectedCSVHeader) {
-		return nil, fmt.Errorf("routes csv header must have %d columns, got %d", len(expectedCSVHeader), len(header))
+		return nil, nil, fmt.Errorf("routes csv header must have %d columns, got %d", len(expectedCSVHeader), len(header))
 	}
 	for i, want := range expectedCSVHeader {
 		if strings.TrimSpace(header[i]) != want {
-			return nil, fmt.Errorf("routes csv header column %d must be %q, got %q", i+1, want, header[i])
+			return nil, nil, fmt.Errorf("routes csv header column %d must be %q, got %q", i+1, want, header[i])
 		}
 	}
 
@@ -235,6 +323,7 @@ func ParseRoutes(data []byte, gwListenPort int) ([]*GatewayConfig, error) {
 	seenUnits := make(map[[4]byte]map[byte]struct{})
 	seenNodeID := make(map[[4]byte]string)
 	var order []*GatewayConfig
+	var rows []RouteRow
 
 	for i, rec := range records[1:] {
 		lineNo := i + 2
@@ -246,16 +335,16 @@ func ParseRoutes(data []byte, gwListenPort int) ([]*GatewayConfig, error) {
 		}
 		row, err := parseRouteRow(rec, lineNo, gwListenPort)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 
 		if existingID, ok := gwIDByPort[row.gwPort]; ok && existingID != row.gwID {
-			return nil, fmt.Errorf("routes line %d: gateway_port %d already used by gateway %X", lineNo, row.gwPort, existingID[:])
+			return nil, nil, fmt.Errorf("routes line %d: gateway_port %d already used by gateway %X", lineNo, row.gwPort, existingID[:])
 		}
 		gw, exists := gwByID[row.gwID]
 		if exists {
 			if gw.Name != row.gwName || gw.Port != row.gwPort {
-				return nil, fmt.Errorf("routes line %d: gateway %X inconsistent name/port (want %s/%d, got %s/%d)",
+				return nil, nil, fmt.Errorf("routes line %d: gateway %X inconsistent name/port (want %s/%d, got %s/%d)",
 					lineNo, row.gwID[:], gw.Name, gw.Port, row.gwName, row.gwPort)
 			}
 		} else {
@@ -272,14 +361,25 @@ func ParseRoutes(data []byte, gwListenPort int) ([]*GatewayConfig, error) {
 		}
 
 		if _, dup := seenUnits[row.gwID][row.unitID]; dup {
-			return nil, fmt.Errorf("routes line %d: duplicate unit_id %d in gateway %s[%X]", lineNo, row.unitID, row.gwName, row.gwID[:])
+			return nil, nil, fmt.Errorf("routes line %d: duplicate unit_id %d in gateway %s[%X]", lineNo, row.unitID, row.gwName, row.gwID[:])
 		}
 		seenUnits[row.gwID][row.unitID] = struct{}{}
 
 		if prev, dup := seenNodeID[row.nodeID]; dup {
-			return nil, fmt.Errorf("routes line %d: duplicate global node_id %X (already used by %s)", lineNo, row.nodeID[:], prev)
+			return nil, nil, fmt.Errorf("routes line %d: duplicate global node_id %X (already used by %s)", lineNo, row.nodeID[:], prev)
 		}
 		seenNodeID[row.nodeID] = fmt.Sprintf("%s/%s", row.gwName, row.nodeName)
+
+		rows = append(rows, RouteRow{
+			GatewayName: row.gwName,
+			GatewayID:   fmt.Sprintf("%X", row.gwID[:]),
+			GatewayPort: row.gwPort,
+			UnitID:      int(row.unitID),
+			NodeName:    row.nodeName,
+			NodeID:      fmt.Sprintf("%X", row.nodeID[:]),
+			MeterAddr:   int(row.meterAddr),
+			Enabled:     row.enabled,
+		})
 
 		if row.enabled {
 			gw.Routes[row.unitID] = Route{
@@ -292,21 +392,7 @@ func ParseRoutes(data []byte, gwListenPort int) ([]*GatewayConfig, error) {
 	}
 
 	if len(order) == 0 {
-		return nil, errors.New("routes csv has no gateway entries")
+		return nil, nil, errors.New("routes csv has no gateway entries")
 	}
-	return order, nil
-}
-
-func parseHex4(s string) ([4]byte, error) {
-	var out [4]byte
-	s = strings.TrimSpace(s)
-	if len(s) != 8 {
-		return out, fmt.Errorf("expected 8 hex chars, got %q", s)
-	}
-	b, err := hex.DecodeString(s)
-	if err != nil {
-		return out, fmt.Errorf("invalid hex %q: %w", s, err)
-	}
-	copy(out[:], b)
-	return out, nil
+	return order, rows, nil
 }

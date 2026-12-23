@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"sync"
@@ -19,6 +20,7 @@ import (
 
 	"lora-rtu-bridge/internal/config"
 	"lora-rtu-bridge/internal/gateway"
+	"lora-rtu-bridge/internal/web"
 )
 
 func main() {
@@ -110,12 +112,80 @@ func main() {
 		}(cl.gw, cl.ln)
 	}
 
+	// 4b. Optional built-in Web UI for routes.csv editing & restart
+	var webSrv *http.Server
+	if cfg.WebListen != "" {
+		webPort, err := config.ParseListenPort(cfg.WebListen)
+		if err != nil {
+			log.Warn("invalid web_listen %s: %v", cfg.WebListen, err)
+			closeListeners()
+			os.Exit(1)
+		}
+		for _, gc := range gwConfigs {
+			if gc.Port == webPort {
+				log.Warn("web_listen port %d conflicts with %s client port", webPort, gateway.GWTag(gc.Name, gc.ID))
+				closeListeners()
+				os.Exit(1)
+			}
+		}
+		webLn, err := net.Listen("tcp", cfg.WebListen)
+		if err != nil {
+			log.Warn("listen web port %s failed: %v", cfg.WebListen, err)
+			closeListeners()
+			os.Exit(1)
+		}
+		ui := web.New(web.Options{
+			RoutesPath:   config.DefaultRoutesPath,
+			Mode:         cfg.Mode,
+			GWListenPort: gwListenPort,
+			WebPort:      webPort,
+			Password:     cfg.WebPassword,
+			StartedAt:    time.Now(),
+			StatusFunc: func() []web.GatewayStatus {
+				out := make([]web.GatewayStatus, 0, len(gateways))
+				for _, gw := range gateways {
+					gc := gw.Config()
+					out = append(out, web.GatewayStatus{
+						Name:          gc.Name,
+						ID:            fmt.Sprintf("%X", gc.ID[:]),
+						Port:          gc.Port,
+						Online:        gw.Online(),
+						EnabledMeters: len(gc.Routes),
+					})
+				}
+				return out
+			},
+			OnRestart: stop,
+			LogWarn:   log.Warn,
+		})
+		webSrv = &http.Server{
+			Handler:           ui.Handler(),
+			ReadHeaderTimeout: 5 * time.Second,
+			ReadTimeout:       15 * time.Second,
+			WriteTimeout:      15 * time.Second,
+			IdleTimeout:       60 * time.Second,
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := webSrv.Serve(webLn); err != nil && err != http.ErrServerClosed {
+				log.Warn("web server error: %v", err)
+			}
+		}()
+		log.Info("web ui started listen=%s auth=%v", cfg.WebListen, cfg.WebPassword != "")
+	}
+
 	log.Info("started mode=%s gateway_listen=%s gateways=%d queue_size=%d max_clients=%d",
 		cfg.Mode, cfg.GatewayListen, len(gateways), cfg.QueueSize, cfg.MaxClientsPerGateway)
 
 	// 5. Graceful shutdown
 	<-ctx.Done()
 	log.Info("shutting down")
+	if webSrv != nil {
+		shutCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = webSrv.Shutdown(shutCtx)
+		cancel()
+	}
 	closeListeners()
 	for _, gw := range gateways {
 		gw.CloseAllClients()

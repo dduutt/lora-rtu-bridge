@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>lora-rtu-bridge 路由配置</title>
+<style>
+  :root {
+    --bg: #f4f6f9; --card: #fff; --border: #dce1e8; --text: #1f2937; --muted: #6b7280;
+    --primary: #2563eb; --primary-hover: #1d4ed8; --ok: #16a34a; --warn: #d97706; --err: #dc2626;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); font-size: 14px; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 16px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+  h1 { margin: 0; font-size: 19px; }
+  .badges { display: flex; flex-wrap: wrap; gap: 8px; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--card); border: 1px solid var(--border); font-size: 12px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.on { background: var(--ok); }
+  .dot.off { background: var(--err); }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 12px; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+  .toolbar .spacer { flex: 1; }
+  button, select, input[type="text"], input[type="number"] {
+    font: inherit; border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; background: #fff; color: var(--text);
+  }
+  button { cursor: pointer; font-weight: 500; transition: background .15s; }
+  button:hover { background: #f3f4f6; }
+  button.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+  button.primary:hover { background: var(--primary-hover); }
+  button.danger { color: var(--err); border-color: #fecaca; }
+  button.danger:hover { background: #fef2f2; }
+  button.warn { background: var(--warn); color: #fff; border-color: var(--warn); }
+  button.warn:hover { background: #b45309; }
+  button.sm { padding: 3px 8px; font-size: 12px; }
+  .msg { display: none; margin-bottom: 12px; padding: 10px 12px; border-radius: 6px; font-size: 13px; white-space: pre-wrap; }
+  .msg.show { display: block; }
+  .msg.ok { background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; }
+  .msg.err { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; }
+  .msg.info { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { border-bottom: 1px solid var(--border); padding: 6px; text-align: left; white-space: nowrap; }
+  th { background: #f8fafc; color: var(--muted); font-weight: 600; position: sticky; top: 0; }
+  td input[type="text"], td input[type="number"] { width: 100%; padding: 4px 6px; font-size: 13px; }
+  td.w-sm input { width: 64px; }
+  td.w-port input { width: 78px; }
+  td.w-hex input { width: 100px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; text-transform: uppercase; }
+  td.w-name input { min-width: 130px; }
+  tr.disabled-row td { opacity: .65; }
+  .meta { margin-top: 8px; color: var(--muted); font-size: 12px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+  .modal-bg { display: none; position: fixed; inset: 0; background: rgba(15,23,42,.45); align-items: center; justify-content: center; padding: 16px; z-index: 20; }
+  .modal-bg.show { display: flex; }
+  .modal { background: #fff; border-radius: 10px; max-width: 680px; width: 100%; padding: 16px; box-shadow: 0 20px 40px rgba(0,0,0,.2); }
+  .modal h2 { margin: 0 0 8px; font-size: 16px; }
+  .modal textarea { width: 100%; height: 220px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; padding: 8px; border: 1px solid var(--border); border-radius: 6px; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  .hint { color: var(--muted); font-size: 12px; margin: 6px 0 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>lora-rtu-bridge 路由配置</h1>
+    <div class="badges" id="statusBar"></div>
+  </header>
+
+  <div id="msgBox" class="msg"></div>
+
+  <div class="card">
+    <div class="toolbar">
+      <select id="gwFilter"><option value="">全部网关</option></select>
+      <input type="text" id="searchInput" placeholder="搜索名称 / ID / UnitID">
+      <button onclick="addRow()">+ 新增电表</button>
+      <button onclick="openImport()">批量导入</button>
+      <button onclick="exportCSV()">导出 CSV</button>
+      <button class="sm" onclick="batchSetEnabled(true)">筛选结果全启用</button>
+      <button class="sm" onclick="batchSetEnabled(false)">筛选结果全停用</button>
+      <span class="spacer"></span>
+      <button onclick="validateRows()">校验</button>
+      <button onclick="saveRows(false)">保存</button>
+      <button class="primary" onclick="saveRows(true)">保存并重启</button>
+      <button class="warn" onclick="restartOnly()">重启服务</button>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>网关名</th>
+            <th>网关ID (8位Hex)</th>
+            <th>端口</th>
+            <th>UnitID</th>
+            <th>节点/电表名</th>
+            <th>NodeID (8位Hex)</th>
+            <th>表地址</th>
+            <th>启用</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+
+    <div class="meta">
+      <span id="rowCount"></span>
+      <span id="dirtyFlag"></span>
+    </div>
+  </div>
+</div>
+
+<!-- Import Modal -->
+<div class="modal-bg" id="importModal">
+  <div class="modal">
+    <h2>批量导入电表路由</h2>
+    <div class="hint">
+      支持上传 <b>.csv</b> 文件，或直接从 Excel 框选复制粘贴（自动识别逗号或制表符，有无表头均可）。<br>
+      列顺序：<code>gateway_name, gateway_id, gateway_port, unit_id, node_name, node_id, meter_addr, enabled</code>
+    </div>
+    <div style="margin-bottom:8px; display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+      <input type="file" id="csvFile" accept=".csv,.txt">
+      <label><input type="radio" name="importMode" value="merge" checked> 合并更新（按 网关ID+UnitID）</label>
+      <label><input type="radio" name="importMode" value="replace"> 整表替换</label>
+    </div>
+    <textarea id="importText" placeholder="gw1,060833B5,15001,1,电表_1,00209713,1,1"></textarea>
+    <div class="modal-actions">
+      <button onclick="closeImport()">取消</button>
+      <button class="primary" onclick="doImport()">校验并导入到表格</button>
+    </div>
+  </div>
+</div>
+
+<!-- Restart Overlay -->
+<div class="modal-bg" id="restartModal">
+  <div class="modal" style="max-width:420px; text-align:center;">
+    <h2 id="restartTitle">正在重启服务...</h2>
+    <div class="hint" id="restartHint">Docker 将在约 1 秒内自动拉起并加载最新配置，请稍候。</div>
+  </div>
+</div>
+
+<script>
+let rows = [];
+let dirty = false;
+let currentStartedAt = "";
+
+function showMsg(kind, text) {
+  const el = document.getElementById("msgBox");
+  el.className = "msg show " + kind;
+  el.textContent = text;
+}
+function clearMsg() {
+  document.getElementById("msgBox").className = "msg";
+}
+function setDirty(v) {
+  dirty = v;
+  document.getElementById("dirtyFlag").textContent = v ? "有未保存修改（保存后需重启生效）" : "已与磁盘同步";
+}
+
+function escapeAttr(s) {
+  return String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
+
+async function api(path, opts) {
+  const res = await fetch(path, opts);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || ("HTTP " + res.status));
+  }
+  return data;
+}
+
+async function loadStatus() {
+  try {
+    const data = await api("/api/status");
+    currentStartedAt = data.started_at || "";
+    const bar = document.getElementById("statusBar");
+    bar.innerHTML = "";
+    const modeBadge = document.createElement("span");
+    modeBadge.className = "badge";
+    modeBadge.textContent = "模式: " + (data.mode || "-");
+    bar.appendChild(modeBadge);
+    for (const gw of (data.gateways || [])) {
+      const b = document.createElement("span");
+      b.className = "badge";
+      const d = document.createElement("span");
+      d.className = "dot " + (gw.online ? "on" : "off");
+      b.appendChild(d);
+      b.appendChild(document.createTextNode(`${gw.name}:${gw.port} (${gw.online ? "在线" : "离线"}, ${gw.enabled_meters}表)`));
+      bar.appendChild(b);
+    }
+  } catch (e) {
+    // ignore transient poll errors
+  }
+}
+
+async function loadRoutes() {
+  try {
+    const data = await api("/api/routes");
+    rows = data.rows || [];
+    setDirty(false);
+    refreshGwFilter();
+    render();
+  } catch (e) {
+    showMsg("err", "加载路由失败：" + e.message);
+  }
+}
+
+function refreshGwFilter() {
+  const sel = document.getElementById("gwFilter");
+  const prev = sel.value;
+  const gws = new Map();
+  for (const r of rows) {
+    const id = (r.gateway_id || "").toUpperCase();
+    if (id) gws.set(id, r.gateway_name || id);
+  }
+  sel.innerHTML = '<option value="">全部网关</option>';
+  for (const [id, name] of gws) {
+    const opt = document.createElement("option");
+    opt.value = id;
+    opt.textContent = `${name} [${id}]`;
+    sel.appendChild(opt);
+  }
+  sel.value = gws.has(prev) ? prev : "";
+}
+
+function getFilteredIndices() {
+  const gw = document.getElementById("gwFilter").value.toUpperCase();
+  const kw = document.getElementById("searchInput").value.trim().toLowerCase();
+  const out = [];
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if (gw && (r.gateway_id || "").toUpperCase() !== gw) continue;
+    if (kw) {
+      const hay = `${r.gateway_name} ${r.gateway_id} ${r.gateway_port} ${r.unit_id} ${r.node_name} ${r.node_id}`.toLowerCase();
+      if (!hay.includes(kw)) continue;
+    }
+    out.push(i);
+  }
+  return out;
+}
+
+function render() {
+  const tbody = document.getElementById("tbody");
+  const indices = getFilteredIndices();
+  let html = "";
+  for (const i of indices) {
+    const r = rows[i];
+    html += `<tr class="${r.enabled ? "" : "disabled-row"}">
+      <td>${i + 1}</td>
+      <td class="w-name"><input type="text" value="${escapeAttr(r.gateway_name)}" onchange="upd(${i},'gateway_name',this.value)"></td>
+      <td class="w-hex"><input type="text" maxlength="8" value="${escapeAttr(r.gateway_id)}" onchange="upd(${i},'gateway_id',this.value.toUpperCase())"></td>
+      <td class="w-port"><input type="number" min="1" max="65535" value="${escapeAttr(r.gateway_port)}" onchange="updNum(${i},'gateway_port',this.value)"></td>
+      <td class="w-sm"><input type="number" min="1" max="247" value="${escapeAttr(r.unit_id)}" onchange="updNum(${i},'unit_id',this.value)"></td>
+      <td class="w-name"><input type="text" value="${escapeAttr(r.node_name)}" onchange="upd(${i},'node_name',this.value)"></td>
+      <td class="w-hex"><input type="text" maxlength="8" value="${escapeAttr(r.node_id)}" onchange="upd(${i},'node_id',this.value.toUpperCase())"></td>
+      <td class="w-sm"><input type="number" min="1" max="247" value="${escapeAttr(r.meter_addr || 1)}" onchange="updNum(${i},'meter_addr',this.value)"></td>
+      <td style="text-align:center"><input type="checkbox" ${r.enabled ? "checked" : ""} onchange="updBool(${i},this.checked)"></td>
+      <td><button class="sm danger" onclick="delRow(${i})">删除</button></td>
+    </tr>`;
+  }
+  tbody.innerHTML = html || `<tr><td colspan="10" style="text-align:center;color:#6b7280;padding:24px;">暂无数据</td></tr>`;
+  const enabledCount = rows.filter(r => r.enabled).length;
+  document.getElementById("rowCount").textContent = `显示 ${indices.length} / 共 ${rows.length} 条（启用 ${enabledCount} 条）`;
+}
+
+function upd(i, k, v) { rows[i][k] = v.trim(); setDirty(true); if (k === "gateway_id" || k === "gateway_name") refreshGwFilter(); }
+function updNum(i, k, v) { rows[i][k] = parseInt(v, 10) || 0; setDirty(true); }
+function updBool(i, v) { rows[i].enabled = v; setDirty(true); render(); }
+function delRow(i) { rows.splice(i, 1); setDirty(true); refreshGwFilter(); render(); }
+
+function addRow() {
+  const gw = document.getElementById("gwFilter").value.toUpperCase();
+  const base = rows.find(r => !gw || (r.gateway_id || "").toUpperCase() === gw) || {
+    gateway_name: "gw1", gateway_id: "00000001", gateway_port: 15001
+  };
+  const used = new Set(rows.filter(r => (r.gateway_id || "").toUpperCase() === base.gateway_id.toUpperCase()).map(r => r.unit_id));
+  let nextUnit = 1;
+  while (used.has(nextUnit) && nextUnit <= 247) nextUnit++;
+  rows.push({
+    gateway_name: base.gateway_name,
+    gateway_id: base.gateway_id.toUpperCase(),
+    gateway_port: base.gateway_port,
+    unit_id: nextUnit,
+    node_name: "",
+    node_id: "",
+    meter_addr: 1,
+    enabled: true
+  });
+  setDirty(true);
+  render();
+  const inputs = document.querySelectorAll("#tbody tr:last-child input[type='text']");
+  if (inputs[2]) inputs[2].focus();
+}
+
+function batchSetEnabled(flag) {
+  const indices = getFilteredIndices();
+  if (!indices.length) return;
+  for (const i of indices) rows[i].enabled = flag;
+  setDirty(true);
+  render();
+}
+
+function exportCSV() {
+  window.location.href = "/api/routes/export";
+}
+
+function openImport() {
+  document.getElementById("importModal").classList.add("show");
+}
+function closeImport() {
+  document.getElementById("importModal").classList.remove("show");
+}
+
+document.getElementById("csvFile").addEventListener("change", (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => { document.getElementById("importText").value = reader.result || ""; };
+  reader.readAsText(file, "utf-8");
+});
+
+async function doImport() {
+  clearMsg();
+  const text = document.getElementById("importText").value;
+  const mode = document.querySelector("input[name='importMode']:checked").value;
+  try {
+    const data = await api("/api/routes/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, mode })
+    });
+    rows = data.rows || [];
+    setDirty(true);
+    closeImport();
+    refreshGwFilter();
+    render();
+    showMsg("info", `已导入 ${data.imported} 条（当前共 ${data.total} 条），请检查后点击“保存”或“保存并重启”写入磁盘。`);
+  } catch (e) {
+    showMsg("err", e.message);
+  }
+}
+
+async function validateRows() {
+  clearMsg();
+  try {
+    const data = await api("/api/routes/validate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rows })
+    });
+    rows = data.rows || rows;
+    render();
+    showMsg("ok", `校验通过，共 ${data.count} 条合法路由。`);
+  } catch (e) {
+    showMsg("err", "校验失败：" + e.message);
+  }
+}
+
+async function saveRows(restart) {
+  clearMsg();
+  if (restart && !confirm("确认保存当前路由配置并立即重启服务以生效？")) return;
+  try {
+    const data = await api("/api/routes/save", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rows, restart })
+    });
+    setDirty(false);
+    if (restart) {
+      waitForRestart(data.started_at || currentStartedAt);
+    } else {
+      showMsg("ok", `已保存 ${data.count} 条路由（已自动备份为 routes.csv.bak），点击“重启服务”后生效。`);
+      loadRoutes();
+    }
+  } catch (e) {
+    showMsg("err", "保存失败：" + e.message);
+  }
+}
+
+async function restartOnly() {
+  clearMsg();
+  if (dirty && !confirm("检测到有未保存修改！仍要直接重启服务吗？（未保存内容会丢失）")) return;
+  if (!dirty && !confirm("确认重启 lora-rtu-bridge 服务？")) return;
+  try {
+    const data = await api("/api/restart", { method: "POST" });
+    waitForRestart(data.started_at || currentStartedAt);
+  } catch (e) {
+    showMsg("err", "触发重启失败：" + e.message);
+  }
+}
+
+async function waitForRestart(oldStartedAt) {
+  const modal = document.getElementById("restartModal");
+  const title = document.getElementById("restartTitle");
+  const hint = document.getElementById("restartHint");
+  title.textContent = "正在重启服务...";
+  hint.textContent = "Docker 将在约 1 秒内自动拉起并加载最新配置，请稍候。";
+  modal.classList.add("show");
+
+  for (let i = 0; i < 20; i++) {
+    await new Promise(r => setTimeout(r, 800));
+    try {
+      const data = await api("/api/status");
+      if (data.started_at && data.started_at !== oldStartedAt) {
+        modal.classList.remove("show");
+        showMsg("ok", "重启成功，最新路由配置已生效。");
+        await loadStatus();
+        await loadRoutes();
+        return;
+      }
+    } catch (e) {
+      // expected while container restarts
+    }
+  }
+  title.textContent = "未检测到自动重启";
+  hint.textContent = "配置已保存并已退出服务；如果是非 Docker 环境，请手动重新启动程序后刷新此页面。";
+  setTimeout(() => modal.classList.remove("show"), 4000);
+}
+
+document.getElementById("gwFilter").addEventListener("change", render);
+document.getElementById("searchInput").addEventListener("input", render);
+
+loadStatus();
+loadRoutes();
+setInterval(loadStatus, 5000);
+</script>
+</body>
+</html>

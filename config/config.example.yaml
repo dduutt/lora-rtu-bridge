@@ -21,3 +21,9 @@ inter_request_gap: 50ms
 
 # 上位机连接空闲读超时
 client_read_timeout: 5m
+
+# 内置极简 Web 配置管理监听地址（留空则关闭 Web）
+web_listen: ":15080"
+
+# 可选：Web 访问密码（留空则内网免密；设置后使用浏览器 Basic Auth 登录）
+web_password: ""
