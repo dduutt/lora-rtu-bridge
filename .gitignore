@@ -1,0 +1,9 @@
+/bin/
+/docs/
+*.exe
+*.test
+*.tar
+*.txt
+coverage*
+config/config.yaml
+config/routes.csv

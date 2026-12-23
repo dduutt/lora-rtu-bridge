@@ -1,0 +1,23 @@
+# 运行模式: prod (精简日志 + 5m 摘要) 或 dev (含收发 Hex 与分片明细)
+mode: prod
+
+# LoRa 网关 (USR-LG210) TCP 接入监听地址
+gateway_listen: ":15000"
+
+# 单网关端口最大上位机连接数（超限淘汰最久未发请求的连接）
+max_clients_per_gateway: 2
+
+# 单网关请求队列容量（满或排队超 2s 立即回 0x0B，防僵尸请求雪崩）
+queue_size: 4
+
+# 单次等待电表响应超时
+response_timeout: 1500ms
+
+# 仅超时或错帧后触发的固定排空窗口（0 表示关闭）
+drain_window: 500ms
+
+# 相邻空口请求最小间隔（0 表示关闭）
+inter_request_gap: 50ms
+
+# 上位机连接空闲读超时
+client_read_timeout: 5m

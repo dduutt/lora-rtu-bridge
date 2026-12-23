@@ -1,0 +1,19 @@
+services:
+  lora-rtu-bridge:
+    build: .
+    container_name: lora-rtu-bridge
+    restart: unless-stopped
+    read_only: true
+    user: "65532:65532"
+    ports:
+      - "15000:15000"
+      - "15001:15001"
+      - "15002:15002"
+      - "15003:15003"
+    volumes:
+      - ./config:/app/config:ro
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
