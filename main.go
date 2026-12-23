@@ -156,7 +156,6 @@ func main() {
 				return out
 			},
 			OnRestart: stop,
-			LogWarn:   log.Warn,
 		})
 		webSrv = &http.Server{
 			Handler:           ui.Handler(),

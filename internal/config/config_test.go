@@ -49,7 +49,7 @@ client_read_timeout: 5m
 }
 
 func TestParseRoutes(t *testing.T) {
-	header := "gateway_name,gateway_id,gateway_port,unit_id,node_name,node_id,meter_addr,enabled\n"
+	header := "网关名称,网关ID,采集端口,采集站号,节点名称,节点ID,设备站号,启用\n"
 
 	valid := "\xEF\xBB\xBF" + header +
 		"# comment\n" +

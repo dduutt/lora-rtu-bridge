@@ -19,7 +19,7 @@ func setupTestServer(t *testing.T, password string, onRestart func()) (*Server, 
 	t.Helper()
 	dir := t.TempDir()
 	routesPath := filepath.Join(dir, "routes.csv")
-	initial := "gateway_name,gateway_id,gateway_port,unit_id,node_name,node_id,meter_addr,enabled\n" +
+	initial := "网关名称,网关ID,采集端口,采集站号,节点名称,节点ID,设备站号,启用\n" +
 		"gw1,060833B5,15001,1,m1,00209713,1,1\n" +
 		"gw1,060833B5,15001,2,m2,00209714,1,0\n"
 	if err := os.WriteFile(routesPath, []byte(initial), 0o644); err != nil {
@@ -119,7 +119,7 @@ func TestWebValidateSaveBackupAndRestart(t *testing.T) {
 	webConflict := []config.RouteRow{
 		{GatewayName: "gw1", GatewayID: "060833B5", GatewayPort: 15080, UnitID: 1, NodeName: "m1", NodeID: "00209713", MeterAddr: 1, Enabled: true},
 	}
-	badWeb := doJSON(t, h, "POST", "/api/routes/validate", routesPayload{Rows: webConflict})
+	badWeb := doJSON(t, h, "POST", "/api/routes/save", routesPayload{Rows: webConflict})
 	if badWeb.Code != http.StatusBadRequest || !strings.Contains(badWeb.Body.String(), "web_listen") {
 		t.Fatalf("expected web port conflict rejection, got %d %s", badWeb.Code, badWeb.Body.String())
 	}
@@ -129,7 +129,7 @@ func TestWebValidateSaveBackupAndRestart(t *testing.T) {
 		{GatewayName: "gw1", GatewayID: "060833b5", GatewayPort: 15001, UnitID: 1, NodeName: "m1-new", NodeID: "00209713", MeterAddr: 1, Enabled: true},
 		{GatewayName: "gw1", GatewayID: "060833b5", GatewayPort: 15001, UnitID: 2, NodeName: "m2", NodeID: "00209714", MeterAddr: 1, Enabled: true},
 	}
-	okRec := doJSON(t, h, "POST", "/api/routes/save", routesPayload{Rows: goodRows, Restart: true})
+	okRec := doJSON(t, h, "POST", "/api/routes/save", routesPayload{Rows: goodRows})
 	if okRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 save, got %d %s", okRec.Code, okRec.Body.String())
 	}
@@ -151,51 +151,65 @@ func TestWebValidateSaveBackupAndRestart(t *testing.T) {
 		t.Fatal("expected restart callback to fire")
 	}
 
-	// Export returns saved content
+	// Export wraps hex IDs as RFC-4180 CSV formula ="..." with UTF-8 BOM to prevent Excel stripping leading zeros
 	exp := httptest.NewRecorder()
 	h.ServeHTTP(exp, httptest.NewRequest("GET", "/api/routes/export", nil))
-	if exp.Code != http.StatusOK || !strings.Contains(exp.Body.String(), "m1-new") {
-		t.Fatalf("unexpected export: %d %s", exp.Code, exp.Body.String())
+	if exp.Code != http.StatusOK || !bytes.HasPrefix(exp.Body.Bytes(), []byte{0xEF, 0xBB, 0xBF}) ||
+		!strings.Contains(exp.Body.String(), `"=""00209713"""`) || !strings.Contains(exp.Body.String(), `"=""060833B5"""`) {
+		t.Fatalf("unexpected export: %d %q", exp.Code, exp.Body.String())
+	}
+
+	// Re-importing the exported CSV must parse cleanly (round-trip)
+	reImp := doJSON(t, h, "POST", "/api/routes/import", importPayload{Text: exp.Body.String()})
+	if reImp.Code != http.StatusOK {
+		t.Fatalf("re-import exported CSV failed: %d %s", reImp.Code, reImp.Body.String())
 	}
 }
 
-func TestWebImportMergeAndReplace(t *testing.T) {
+func TestWebImportReplaceAndErrorLine(t *testing.T) {
 	srv, _ := setupTestServer(t, "", nil)
 	h := srv.Handler()
 
-	// Tab-separated (Excel copy-paste) without header, merge mode updates unit=1 and appends unit=3
+	// Tab-separated (Excel copy-paste) without header replaces full table
 	tsv := "gw1\t060833B5\t15001\t1\tm1-upd\t00209713\t1\t1\n" +
 		"gw1\t060833B5\t15001\t3\tm3\t00209715\t1\t1\n"
-	rec := doJSON(t, h, "POST", "/api/routes/import", importPayload{Text: tsv, Mode: "merge"})
+	rec := doJSON(t, h, "POST", "/api/routes/import", importPayload{Text: tsv})
 	if rec.Code != http.StatusOK {
-		t.Fatalf("merge import failed: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("tsv replace import failed: %d %s", rec.Code, rec.Body.String())
 	}
 	var resp struct {
-		Imported int               `json:"imported"`
-		Total    int               `json:"total"`
-		Rows     []config.RouteRow `json:"rows"`
+		Rows []config.RouteRow `json:"rows"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
 	}
-	if resp.Imported != 2 || resp.Total != 3 || resp.Rows[0].NodeName != "m1-upd" {
-		t.Fatalf("unexpected merge result: %+v", resp)
+	if len(resp.Rows) != 2 || resp.Rows[0].NodeName != "m1-upd" || resp.Rows[1].UnitID != 3 {
+		t.Fatalf("unexpected replace result: %+v", resp.Rows)
 	}
 
-	// Replace mode with comma-separated text and header
-	csvText := "gateway_name,gateway_id,gateway_port,unit_id,node_name,node_id,meter_addr,enabled\n" +
+	// Bad row returns line number error
+	badCSV := "网关名称,网关ID,采集端口,采集站号,节点名称,节点ID,设备站号,启用\n" +
+		"gw2,00000002,15002,1,ok,00209721,1,1\n" +
+		"gw2,00000002,15002,2,bad,BADHEX,1,1\n"
+	recBad := doJSON(t, h, "POST", "/api/routes/import", importPayload{Text: badCSV})
+	if recBad.Code != http.StatusBadRequest || !strings.Contains(recBad.Body.String(), "line 3") {
+		t.Fatalf("expected line 3 error, got %d %s", recBad.Code, recBad.Body.String())
+	}
+
+	// Valid comma-separated text with Chinese header replaces full table
+	csvText := "网关名称,网关ID,采集端口,采集站号,节点名称,节点ID,设备站号,启用\n" +
 		"gw2,00000002,15002,1,only,00209721,1,1\n"
-	rec2 := doJSON(t, h, "POST", "/api/routes/import", importPayload{Text: csvText, Mode: "replace"})
+	rec2 := doJSON(t, h, "POST", "/api/routes/import", importPayload{Text: csvText})
 	if rec2.Code != http.StatusOK {
-		t.Fatalf("replace import failed: %d %s", rec2.Code, rec2.Body.String())
+		t.Fatalf("csv replace import failed: %d %s", rec2.Code, rec2.Body.String())
 	}
 	var resp2 struct {
-		Total int `json:"total"`
+		Rows []config.RouteRow `json:"rows"`
 	}
 	if err := json.Unmarshal(rec2.Body.Bytes(), &resp2); err != nil {
 		t.Fatal(err)
 	}
-	if resp2.Total != 1 {
-		t.Fatalf("expected 1 row after replace, got %d", resp2.Total)
+	if len(resp2.Rows) != 1 {
+		t.Fatalf("expected 1 row after replace, got %d", len(resp2.Rows))
 	}
 }

@@ -167,7 +167,7 @@ func buildSimGateways(ports []int) []*simGateway {
 
 func writeRoutesCSV(path string, gws []*simGateway) error {
 	var b strings.Builder
-	b.WriteString("gateway_name,gateway_id,gateway_port,unit_id,node_name,node_id,meter_addr,enabled\n")
+	b.WriteString("\xEF\xBB\xBF网关名称,网关ID,采集端口,采集站号,节点名称,节点ID,设备站号,启用\n")
 	for _, gw := range gws {
 		for _, m := range gw.meters {
 			fmt.Fprintf(&b, "%s,%X,%d,%d,meter-%d-%02d,%X,1,1\n",

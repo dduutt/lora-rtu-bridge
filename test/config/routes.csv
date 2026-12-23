@@ -1,4 +1,4 @@
-gateway_name,gateway_id,gateway_port,unit_id,node_name,node_id,meter_addr,enabled
+网关名称,网关ID,采集端口,采集站号,节点名称,节点ID,设备站号,启用
 gw1,00000001,15001,1,meter-1-01,00200101,1,1
 gw1,00000001,15001,2,meter-1-02,00200102,1,1
 gw1,00000001,15001,3,meter-1-03,00200103,1,1

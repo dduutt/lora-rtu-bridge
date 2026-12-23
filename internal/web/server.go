@@ -25,9 +25,8 @@ import (
 var indexHTML []byte
 
 const (
-	maxBodyBytes  = 2 << 20 // 2 MiB
-	restartDelay  = 300 * time.Millisecond
-	csvHeaderLine = "gateway_name,gateway_id,gateway_port,unit_id,node_name,node_id,meter_addr,enabled"
+	maxBodyBytes = 2 << 20 // 2 MiB
+	restartDelay = 300 * time.Millisecond
 )
 
 // GatewayStatus exposes live runtime info shown on the Web UI header.
@@ -48,7 +47,6 @@ type Options struct {
 	StartedAt    time.Time
 	StatusFunc   func() []GatewayStatus
 	OnRestart    func()
-	LogWarn      func(format string, args ...any)
 }
 
 type Server struct {
@@ -69,10 +67,8 @@ func New(opt Options) *Server {
 	mux.HandleFunc("GET /api/status", s.handleStatus)
 	mux.HandleFunc("GET /api/routes", s.handleGetRoutes)
 	mux.HandleFunc("GET /api/routes/export", s.handleExport)
-	mux.HandleFunc("POST /api/routes/validate", s.handleValidate)
 	mux.HandleFunc("POST /api/routes/import", s.handleImport)
 	mux.HandleFunc("POST /api/routes/save", s.handleSave)
-	mux.HandleFunc("POST /api/restart", s.handleRestart)
 
 	s.handler = s.withAuth(mux)
 	return s
@@ -108,9 +104,11 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 		gws = s.opt.StatusFunc()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"started_at": s.opt.StartedAt.Format(time.RFC3339Nano),
-		"mode":       s.opt.Mode,
-		"gateways":   gws,
+		"started_at":     s.opt.StartedAt.Format(time.RFC3339Nano),
+		"mode":           s.opt.Mode,
+		"gw_listen_port": s.opt.GWListenPort,
+		"web_port":       s.opt.WebPort,
+		"gateways":       gws,
 	})
 }
 
@@ -128,36 +126,19 @@ func (s *Server) handleGetRoutes(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handleExport(w http.ResponseWriter, _ *http.Request) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	data, err := os.ReadFile(s.opt.RoutesPath)
+	rows, err := config.LoadRouteRows(s.opt.RoutesPath, s.opt.GWListenPort)
+	s.mu.Unlock()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="routes.csv"`)
-	_, _ = w.Write(data)
+	_, _ = w.Write(config.FormatRoutesCSVForExcel(rows))
 }
 
 type routesPayload struct {
-	Rows    []config.RouteRow `json:"rows"`
-	Restart bool              `json:"restart"`
-}
-
-func (s *Server) handleValidate(w http.ResponseWriter, r *http.Request) {
-	var p routesPayload
-	if err := decodeJSON(w, r, &p); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	csvBytes := config.FormatRoutesCSV(p.Rows)
-	rows, err := s.validateCSV(csvBytes)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "count": len(rows), "rows": rows})
+	Rows []config.RouteRow `json:"rows"`
 }
 
 func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
@@ -181,21 +162,17 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp := map[string]any{
+	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":         true,
 		"count":      len(rows),
-		"restarting": p.Restart,
+		"restarting": true,
 		"started_at": s.opt.StartedAt.Format(time.RFC3339Nano),
-	}
-	writeJSON(w, http.StatusOK, resp)
-	if p.Restart {
-		s.triggerRestart()
-	}
+	})
+	s.triggerRestart()
 }
 
 type importPayload struct {
 	Text string `json:"text"`
-	Mode string `json:"mode"` // "merge" (default) or "replace"
 }
 
 func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
@@ -204,61 +181,20 @@ func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	mode := strings.TrimSpace(p.Mode)
-	if mode == "" {
-		mode = "merge"
-	}
-	if mode != "merge" && mode != "replace" {
-		writeErr(w, http.StatusBadRequest, "mode 必须为 merge 或 replace")
-		return
-	}
-
 	incomingCSV, err := normalizeImportText(p.Text)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	incoming, err := s.validateCSV(incomingCSV)
+	rows, err := s.validateCSV(incomingCSV)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("导入数据校验失败: %v", err))
+		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-
-	var merged []config.RouteRow
-	if mode == "replace" {
-		merged = incoming
-	} else {
-		s.mu.Lock()
-		existing, loadErr := config.LoadRouteRows(s.opt.RoutesPath, s.opt.GWListenPort)
-		s.mu.Unlock()
-		if loadErr != nil {
-			writeErr(w, http.StatusInternalServerError, loadErr.Error())
-			return
-		}
-		merged = mergeRouteRows(existing, incoming)
-	}
-
-	finalRows, err := s.validateCSV(config.FormatRoutesCSV(merged))
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("合并后校验失败: %v", err))
-		return
-	}
-
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":       true,
-		"imported": len(incoming),
-		"total":    len(finalRows),
-		"rows":     finalRows,
+		"ok":   true,
+		"rows": rows,
 	})
-}
-
-func (s *Server) handleRestart(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":         true,
-		"restarting": true,
-		"started_at": s.opt.StartedAt.Format(time.RFC3339Nano),
-	})
-	s.triggerRestart()
 }
 
 func (s *Server) triggerRestart() {
@@ -325,37 +261,16 @@ func normalizeImportText(text string) ([]byte, error) {
 
 	var buf bytes.Buffer
 	w := csv.NewWriter(&buf)
+	header := config.CSVHeader()
 	firstCol := strings.TrimSpace(records[0][0])
-	if firstCol != "gateway_name" {
-		_ = w.Write(strings.Split(csvHeaderLine, ","))
+	if firstCol != header[0] {
+		_ = w.Write(header)
 	}
 	for _, rec := range records {
 		_ = w.Write(rec)
 	}
 	w.Flush()
 	return buf.Bytes(), nil
-}
-
-func mergeRouteRows(existing, incoming []config.RouteRow) []config.RouteRow {
-	out := append([]config.RouteRow(nil), existing...)
-	index := make(map[string]int, len(out))
-	for i, r := range out {
-		index[rowKey(r)] = i
-	}
-	for _, r := range incoming {
-		k := rowKey(r)
-		if idx, ok := index[k]; ok {
-			out[idx] = r
-		} else {
-			index[k] = len(out)
-			out = append(out, r)
-		}
-	}
-	return out
-}
-
-func rowKey(r config.RouteRow) string {
-	return fmt.Sprintf("%s:%d", strings.ToUpper(strings.TrimSpace(r.GatewayID)), r.UnitID)
 }
 
 func atomicWriteWithBackup(path string, data []byte) error {

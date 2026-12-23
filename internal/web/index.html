@@ -6,98 +6,251 @@
 <title>lora-rtu-bridge 路由配置</title>
 <style>
   :root {
-    --bg: #f4f6f9; --card: #fff; --border: #dce1e8; --text: #1f2937; --muted: #6b7280;
-    --primary: #2563eb; --primary-hover: #1d4ed8; --ok: #16a34a; --warn: #d97706; --err: #dc2626;
+    --bg: #f6f7f9;
+    --surface: #ffffff;
+    --surface-sub: #fafbfc;
+    --border: #e3e6eb;
+    --border-strong: #cdd3dc;
+    --text: #24292f;
+    --muted: #667085;
+    --accent: #334155;
+    --accent-hover: #1e293b;
+    --accent-soft: #eef2f6;
+    --ok: #2f855a;
+    --ok-soft: #f0f9f4;
+    --ok-border: #cde7d7;
+    --err: #b42318;
+    --err-soft: #fef3f2;
+    --err-border: #f5c2be;
+    --changed-bg: #f5f8fc;
+    --changed-bar: #64748b;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); font-size: 14px; }
-  .wrap { max-width: 1280px; margin: 0 auto; padding: 16px; }
-  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-  h1 { margin: 0; font-size: 19px; }
-  .badges { display: flex; flex-wrap: wrap; gap: 8px; }
-  .badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--card); border: 1px solid var(--border); font-size: 12px; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .wrap {
+    width: 100%;
+    max-width: 1220px;
+    height: 100%;
+    margin: 0 auto;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  /* Header */
+  header {
+    flex-shrink: 0;
+    display: flex; flex-wrap: wrap; align-items: baseline;
+    justify-content: space-between; gap: 10px; margin-bottom: 12px;
+  }
+  .title-group { display: flex; align-items: center; gap: 10px; }
+  h1 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
+  .mode-pill {
+    font-size: 12px; color: var(--muted); background: var(--surface);
+    border: 1px solid var(--border); border-radius: 4px; padding: 1px 8px;
+  }
+  .header-right { display: flex; align-items: center; gap: 8px; }
+
+  /* Gateway pills */
+  .gw-bar { flex-shrink: 0; display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .gw-chip {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 6px 12px; border-radius: 6px;
+    background: var(--surface); border: 1px solid var(--border);
+    color: var(--text); font-size: 13px; cursor: pointer;
+    transition: border-color .15s, background .15s;
+  }
+  .gw-chip:hover { border-color: var(--border-strong); background: var(--surface-sub); }
+  .gw-chip.active { border-color: var(--accent); background: var(--accent-soft); font-weight: 500; }
+  .gw-chip .sub { color: var(--muted); font-size: 12px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #98a2b3; flex-shrink: 0; }
   .dot.on { background: var(--ok); }
   .dot.off { background: var(--err); }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 12px; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
-  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
-  .toolbar .spacer { flex: 1; }
-  button, select, input[type="text"], input[type="number"] {
-    font: inherit; border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; background: #fff; color: var(--text);
+
+  /* Message banner */
+  .msg {
+    flex-shrink: 0;
+    display: none; margin-bottom: 10px; padding: 10px 12px;
+    border-radius: 6px; font-size: 13px; white-space: pre-wrap;
+    border: 1px solid var(--border); background: var(--surface);
   }
-  button { cursor: pointer; font-weight: 500; transition: background .15s; }
-  button:hover { background: #f3f4f6; }
-  button.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
-  button.primary:hover { background: var(--primary-hover); }
-  button.danger { color: var(--err); border-color: #fecaca; }
-  button.danger:hover { background: #fef2f2; }
-  button.warn { background: var(--warn); color: #fff; border-color: var(--warn); }
-  button.warn:hover { background: #b45309; }
-  button.sm { padding: 3px 8px; font-size: 12px; }
-  .msg { display: none; margin-bottom: 12px; padding: 10px 12px; border-radius: 6px; font-size: 13px; white-space: pre-wrap; }
   .msg.show { display: block; }
-  .msg.ok { background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; }
-  .msg.err { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; }
-  .msg.info { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; }
-  .table-wrap { overflow-x: auto; }
+  .msg.ok { background: var(--ok-soft); border-color: var(--ok-border); color: var(--ok); }
+  .msg.err { background: var(--err-soft); border-color: var(--err-border); color: var(--err); }
+  .msg.info { background: var(--accent-soft); border-color: var(--border-strong); color: var(--text); }
+
+  /* Card & toolbar */
+  .card {
+    flex: 1 1 auto;
+    min-height: 220px;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .toolbar {
+    flex-shrink: 0;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    padding: 12px 14px; border-bottom: 1px solid var(--border);
+    background: var(--surface-sub);
+  }
+  .toolbar .spacer { flex: 1; }
+  button, input[type="text"], input[type="number"] {
+    font: inherit; font-size: 13px; color: var(--text);
+    background: var(--surface); border: 1px solid var(--border-strong);
+    border-radius: 6px; padding: 5px 10px; outline: none;
+  }
+  input[type="text"]:focus, input[type="number"]:focus { border-color: var(--accent); }
+  #searchInput { width: 240px; }
+  button { cursor: pointer; font-weight: 500; transition: background .15s, border-color .15s; }
+  button:hover { background: #f1f3f5; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { background: var(--accent-hover); }
+  button.ghost { border-color: transparent; background: transparent; color: var(--muted); }
+  button.ghost:hover { background: #eef0f3; color: var(--text); }
+  button.row-btn { border-color: transparent; background: transparent; color: var(--accent); padding: 3px 7px; font-size: 12px; }
+  button.row-btn:hover { background: var(--accent-soft); }
+  button.row-btn.del { color: var(--muted); }
+  button.row-btn.del:hover { color: var(--err); background: var(--err-soft); }
+
+  /* Read-only table */
+  .table-wrap { flex: 1 1 auto; min-height: 0; overflow: auto; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { border-bottom: 1px solid var(--border); padding: 6px; text-align: left; white-space: nowrap; }
-  th { background: #f8fafc; color: var(--muted); font-weight: 600; position: sticky; top: 0; }
-  td input[type="text"], td input[type="number"] { width: 100%; padding: 4px 6px; font-size: 13px; }
-  td.w-sm input { width: 64px; }
-  td.w-port input { width: 78px; }
-  td.w-hex input { width: 100px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; text-transform: uppercase; }
-  td.w-name input { min-width: 130px; }
-  tr.disabled-row td { opacity: .65; }
-  .meta { margin-top: 8px; color: var(--muted); font-size: 12px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
-  .modal-bg { display: none; position: fixed; inset: 0; background: rgba(15,23,42,.45); align-items: center; justify-content: center; padding: 16px; z-index: 20; }
+  th, td { border-bottom: 1px solid var(--border); padding: 9px 12px; text-align: left; white-space: nowrap; }
+  thead th {
+    position: sticky; top: 0; z-index: 2;
+    background: var(--surface-sub); color: var(--muted);
+    font-weight: 500; font-size: 12px; border-bottom: 1px solid var(--border-strong);
+  }
+  tbody tr:hover { background: #fafbfc; }
+  tbody tr.changed { background: var(--changed-bg); }
+  tbody tr.changed td:first-child { box-shadow: inset 3px 0 0 var(--changed-bar); }
+  tbody tr.disabled-row td:not(.actions) { opacity: .55; }
+  td.idx { color: var(--muted); font-size: 12px; width: 46px; text-align: center; }
+  td.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .02em; }
+  td.actions { text-align: right; width: 104px; }
+  .state-tag {
+    display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px;
+    border: 1px solid var(--border); color: var(--muted); background: var(--surface-sub);
+  }
+  .state-tag.on { color: var(--ok); border-color: var(--ok-border); background: var(--ok-soft); }
+
+  .meta {
+    flex-shrink: 0;
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;
+    padding: 9px 14px; font-size: 12px; color: var(--muted);
+    background: var(--surface-sub); border-top: 1px solid var(--border);
+  }
+
+  .dirty-note { color: var(--err); font-weight: 500; }
+
+  /* Modals */
+  .modal-bg {
+    display: none; position: fixed; inset: 0;
+    background: rgba(15, 23, 42, .32);
+    align-items: center; justify-content: center; padding: 16px; z-index: 30;
+  }
   .modal-bg.show { display: flex; }
-  .modal { background: #fff; border-radius: 10px; max-width: 680px; width: 100%; padding: 16px; box-shadow: 0 20px 40px rgba(0,0,0,.2); }
-  .modal h2 { margin: 0 0 8px; font-size: 16px; }
-  .modal textarea { width: 100%; height: 220px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; padding: 8px; border: 1px solid var(--border); border-radius: 6px; }
-  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
-  .hint { color: var(--muted); font-size: 12px; margin: 6px 0 10px; }
+  .modal {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 8px; max-width: 640px; width: 100%; padding: 20px;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, .12);
+  }
+  .modal.narrow { max-width: 480px; }
+  .modal h2 { margin: 0 0 12px; font-size: 16px; font-weight: 600; }
+  .hint { color: var(--muted); font-size: 12px; margin: 0 0 10px; line-height: 1.6; }
+
+  /* Edit form grid */
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
+  .form-item { display: flex; flex-direction: column; gap: 4px; }
+  .form-item label { font-size: 12px; color: var(--muted); font-weight: 500; }
+  .form-item input[type="text"], .form-item input[type="number"] { width: 100%; padding: 7px 10px; }
+  .form-item input.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; text-transform: uppercase; }
+  .form-item input.invalid { border-color: var(--err); background: var(--err-soft); color: var(--err); }
+  .form-item.full { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 10px; margin-top: 2px; }
+  .form-err {
+    display: none; margin-top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: var(--err-soft); border: 1px solid var(--err-border);
+    color: var(--err); font-size: 13px; white-space: pre-wrap;
+  }
+  .form-err.show { display: block; }
+
+  /* Minimal toggle switch */
+  .switch { position: relative; display: inline-block; width: 34px; height: 19px; vertical-align: middle; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; inset: 0; background: #cfd5de; border-radius: 999px;
+    cursor: pointer; transition: background .15s;
+  }
+  .slider:before {
+    content: ""; position: absolute; width: 15px; height: 15px; left: 2px; top: 2px;
+    background: #fff; border-radius: 50%; transition: transform .15s;
+    box-shadow: 0 1px 2px rgba(0,0,0,.15);
+  }
+  .switch input:checked + .slider { background: var(--ok); }
+  .switch input:checked + .slider:before { transform: translateX(15px); }
+
+  .modal textarea {
+    width: 100%; height: 210px; padding: 8px 10px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+    border: 1px solid var(--border-strong); border-radius: 6px; resize: vertical;
+  }
+  .import-opts { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-bottom: 10px; font-size: 13px; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 </style>
 </head>
 <body>
-<div class="wrap">
+<div class="wrap" id="appWrap">
   <header>
-    <h1>lora-rtu-bridge 路由配置</h1>
-    <div class="badges" id="statusBar"></div>
+    <div class="title-group">
+      <h1>lora-rtu-bridge 路由配置</h1>
+      <span class="mode-pill" id="modePill">模式：-</span>
+    </div>
+    <div class="header-right">
+      <button onclick="exportCSV()">导出 CSV</button>
+      <button id="saveRestartBtn" onclick="saveAndRestart()">保存并重启</button>
+    </div>
   </header>
 
+  <div class="gw-bar" id="gwBar"></div>
   <div id="msgBox" class="msg"></div>
 
   <div class="card">
     <div class="toolbar">
-      <select id="gwFilter"><option value="">全部网关</option></select>
-      <input type="text" id="searchInput" placeholder="搜索名称 / ID / UnitID">
-      <button onclick="addRow()">+ 新增电表</button>
+      <input type="text" id="searchInput" placeholder="搜索网关/节点名称、ID、采集站号">
+      <button onclick="openEditModal(-1)">+ 新增</button>
       <button onclick="openImport()">批量导入</button>
-      <button onclick="exportCSV()">导出 CSV</button>
-      <button class="sm" onclick="batchSetEnabled(true)">筛选结果全启用</button>
-      <button class="sm" onclick="batchSetEnabled(false)">筛选结果全停用</button>
       <span class="spacer"></span>
-      <button onclick="validateRows()">校验</button>
-      <button onclick="saveRows(false)">保存</button>
-      <button class="primary" onclick="saveRows(true)">保存并重启</button>
-      <button class="warn" onclick="restartOnly()">重启服务</button>
+      <button class="ghost" onclick="batchSetEnabled(true)">全部启用</button>
+      <button class="ghost" onclick="batchSetEnabled(false)">全部停用</button>
     </div>
 
     <div class="table-wrap">
       <table>
         <thead>
           <tr>
-            <th>#</th>
-            <th>网关名</th>
-            <th>网关ID (8位Hex)</th>
-            <th>端口</th>
-            <th>UnitID</th>
-            <th>节点/电表名</th>
-            <th>NodeID (8位Hex)</th>
-            <th>表地址</th>
-            <th>启用</th>
-            <th>操作</th>
+            <th style="text-align:center">#</th>
+            <th>网关名称</th>
+            <th>网关ID</th>
+            <th>采集端口</th>
+            <th>采集站号</th>
+            <th>节点名称</th>
+            <th>节点ID</th>
+            <th>设备站号</th>
+            <th style="text-align:center">启用</th>
+            <th style="text-align:right">操作</th>
           </tr>
         </thead>
         <tbody id="tbody"></tbody>
@@ -106,7 +259,58 @@
 
     <div class="meta">
       <span id="rowCount"></span>
-      <span id="dirtyFlag"></span>
+      <span id="dirtyHint">点击“保存并重启”后生效，刷新页面可放弃所有未保存改动</span>
+    </div>
+  </div>
+</div>
+
+<!-- Edit / Add Modal -->
+<div class="modal-bg" id="editModal">
+  <div class="modal narrow">
+    <h2 id="editTitle">新增配置</h2>
+    <div class="form-grid">
+      <div class="form-item">
+        <label for="fGwName">网关名称</label>
+        <input type="text" id="fGwName" placeholder="如 gw1">
+      </div>
+      <div class="form-item">
+        <label for="fGwId">网关ID（8 位十六进制）</label>
+        <input type="text" id="fGwId" class="mono" maxlength="8" placeholder="如 060833B5">
+      </div>
+      <div class="form-item">
+        <label for="fGwPort">采集端口</label>
+        <input type="number" id="fGwPort" min="1" max="65535" placeholder="15001">
+      </div>
+      <div class="form-item">
+        <label for="fUnitId">采集站号（1–247）</label>
+        <input type="number" id="fUnitId" min="1" max="247" placeholder="1">
+      </div>
+      <div class="form-item">
+        <label for="fNodeName">节点名称</label>
+        <input type="text" id="fNodeName" placeholder="如 电表_办公室01">
+      </div>
+      <div class="form-item">
+        <label for="fNodeId">节点ID（8 位十六进制）</label>
+        <input type="text" id="fNodeId" class="mono" maxlength="8" placeholder="如 00209713">
+      </div>
+      <div class="form-item">
+        <label for="fMeterAddr">设备站号（1–247）</label>
+        <input type="number" id="fMeterAddr" min="1" max="247" placeholder="1">
+      </div>
+      <div class="form-item" style="justify-content:flex-end; padding-bottom:6px;">
+        <label for="fEnabled">启用</label>
+        <div>
+          <label class="switch">
+            <input type="checkbox" id="fEnabled" checked>
+            <span class="slider"></span>
+          </label>
+        </div>
+      </div>
+    </div>
+    <div class="form-err" id="editErr"></div>
+    <div class="modal-actions">
+      <button onclick="closeEditModal()">取消</button>
+      <button class="primary" onclick="submitEdit()">确定</button>
     </div>
   </div>
 </div>
@@ -114,124 +318,142 @@
 <!-- Import Modal -->
 <div class="modal-bg" id="importModal">
   <div class="modal">
-    <h2>批量导入电表路由</h2>
-    <div class="hint">
-      支持上传 <b>.csv</b> 文件，或直接从 Excel 框选复制粘贴（自动识别逗号或制表符，有无表头均可）。<br>
-      列顺序：<code>gateway_name, gateway_id, gateway_port, unit_id, node_name, node_id, meter_addr, enabled</code>
-    </div>
-    <div style="margin-bottom:8px; display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+    <h2>批量导入</h2>
+    <p class="hint">
+      选择 <b>.csv</b> 文件，或直接从 Excel 复制粘贴多行数据（自动识别逗号或制表符，可不带表头）。<br>
+      导入将<b>整表替换</b>当前表格内容，点击右上角「保存并重启」后生效，刷新可放弃。<br>
+      列顺序：<b>网关名称, 网关ID, 采集端口, 采集站号, 节点名称, 节点ID, 设备站号, 启用</b>
+    </p>
+    <div class="import-opts">
       <input type="file" id="csvFile" accept=".csv,.txt">
-      <label><input type="radio" name="importMode" value="merge" checked> 合并更新（按 网关ID+UnitID）</label>
-      <label><input type="radio" name="importMode" value="replace"> 整表替换</label>
     </div>
-    <textarea id="importText" placeholder="gw1,060833B5,15001,1,电表_1,00209713,1,1"></textarea>
+    <textarea id="importText" placeholder="网关名称,网关ID,采集端口,采集站号,节点名称,节点ID,设备站号,启用&#10;gw1,060833B5,15001,1,电表_1,00209713,1,1"></textarea>
+    <div class="form-err" id="importErr"></div>
     <div class="modal-actions">
       <button onclick="closeImport()">取消</button>
-      <button class="primary" onclick="doImport()">校验并导入到表格</button>
+      <button class="primary" onclick="doImport()">校验并导入</button>
     </div>
   </div>
 </div>
 
 <!-- Restart Overlay -->
 <div class="modal-bg" id="restartModal">
-  <div class="modal" style="max-width:420px; text-align:center;">
-    <h2 id="restartTitle">正在重启服务...</h2>
-    <div class="hint" id="restartHint">Docker 将在约 1 秒内自动拉起并加载最新配置，请稍候。</div>
+  <div class="modal" style="max-width:380px; text-align:center;">
+    <h2 id="restartTitle">正在重启服务</h2>
+    <p class="hint" id="restartHint" style="margin:0;">约 1 秒后自动恢复并加载最新配置，请稍候。</p>
   </div>
 </div>
 
 <script>
+const HEX8 = /^[0-9A-Fa-f]{8}$/;
+let savedSnapshot = "";
+let savedSigSet = new Set();
 let rows = [];
+let gwStatuses = [];
+let gwListenPort = 15000;
+let webPort = 0;
+let selectedGW = "";
 let dirty = false;
 let currentStartedAt = "";
+let editingIndex = -1;
+
+function cloneRows(list) { return list.map(r => ({ ...r })); }
+function rowSig(r) {
+  return `${(r.gateway_name || "").trim()}|${(r.gateway_id || "").trim().toUpperCase()}|${r.gateway_port}|${r.unit_id}|${(r.node_name || "").trim()}|${(r.node_id || "").trim().toUpperCase()}|${r.meter_addr || 1}|${r.enabled ? 1 : 0}`;
+}
+function calcSnapshot(list) {
+  return JSON.stringify(list.map(rowSig));
+}
+function markSaved(list) {
+  savedSnapshot = calcSnapshot(list);
+  savedSigSet = new Set(list.map(rowSig));
+  setDirty(false);
+}
+function syncDirty() {
+  setDirty(calcSnapshot(rows) !== savedSnapshot);
+}
+function esc(s) {
+  return String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
 
 function showMsg(kind, text) {
   const el = document.getElementById("msgBox");
   el.className = "msg show " + kind;
   el.textContent = text;
 }
-function clearMsg() {
-  document.getElementById("msgBox").className = "msg";
-}
-function setDirty(v) {
-  dirty = v;
-  document.getElementById("dirtyFlag").textContent = v ? "有未保存修改（保存后需重启生效）" : "已与磁盘同步";
+function clearMsg() { document.getElementById("msgBox").className = "msg"; }
+function sortRows() {
+  rows.sort((a, b) => {
+    const ga = (a.gateway_id || "").toUpperCase();
+    const gb = (b.gateway_id || "").toUpperCase();
+    if (ga !== gb) return ga.localeCompare(gb);
+    return (a.unit_id || 0) - (b.unit_id || 0);
+  });
 }
 
-function escapeAttr(s) {
-  return String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+function setDirty(v) {
+  dirty = v;
+  const btn = document.getElementById("saveRestartBtn");
+  const hint = document.getElementById("dirtyHint");
+  btn.className = v ? "primary" : "";
+  if (v) {
+    hint.className = "dirty-note";
+    hint.textContent = "有未保存修改（点击右上角“保存并重启”生效，刷新页面可放弃）";
+  } else {
+    hint.className = "";
+    hint.textContent = "当前与运行配置一致（刷新页面可放弃未保存改动）";
+  }
 }
 
 async function api(path, opts) {
   const res = await fetch(path, opts);
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data.error || ("HTTP " + res.status));
-  }
+  if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
   return data;
 }
 
-async function loadStatus() {
-  try {
-    const data = await api("/api/status");
-    currentStartedAt = data.started_at || "";
-    const bar = document.getElementById("statusBar");
-    bar.innerHTML = "";
-    const modeBadge = document.createElement("span");
-    modeBadge.className = "badge";
-    modeBadge.textContent = "模式: " + (data.mode || "-");
-    bar.appendChild(modeBadge);
-    for (const gw of (data.gateways || [])) {
-      const b = document.createElement("span");
-      b.className = "badge";
-      const d = document.createElement("span");
-      d.className = "dot " + (gw.online ? "on" : "off");
-      b.appendChild(d);
-      b.appendChild(document.createTextNode(`${gw.name}:${gw.port} (${gw.online ? "在线" : "离线"}, ${gw.enabled_meters}表)`));
-      bar.appendChild(b);
-    }
-  } catch (e) {
-    // ignore transient poll errors
-  }
-}
-
-async function loadRoutes() {
-  try {
-    const data = await api("/api/routes");
-    rows = data.rows || [];
-    setDirty(false);
-    refreshGwFilter();
-    render();
-  } catch (e) {
-    showMsg("err", "加载路由失败：" + e.message);
-  }
-}
-
-function refreshGwFilter() {
-  const sel = document.getElementById("gwFilter");
-  const prev = sel.value;
-  const gws = new Map();
+function renderGwBar() {
+  const bar = document.getElementById("gwBar");
+  const statusMap = new Map(gwStatuses.map(g => [(g.id || "").toUpperCase(), g]));
+  const groups = new Map();
   for (const r of rows) {
-    const id = (r.gateway_id || "").toUpperCase();
-    if (id) gws.set(id, r.gateway_name || id);
+    const id = (r.gateway_id || "").trim().toUpperCase();
+    if (!id) continue;
+    if (!groups.has(id)) {
+      groups.set(id, { id, name: r.gateway_name || id, port: r.gateway_port, total: 0, enabled: 0 });
+    }
+    const g = groups.get(id);
+    g.total++;
+    if (r.enabled) g.enabled++;
   }
-  sel.innerHTML = '<option value="">全部网关</option>';
-  for (const [id, name] of gws) {
-    const opt = document.createElement("option");
-    opt.value = id;
-    opt.textContent = `${name} [${id}]`;
-    sel.appendChild(opt);
+  if (selectedGW && !groups.has(selectedGW)) selectedGW = "";
+
+  let html = `<button class="gw-chip ${selectedGW === "" ? "active" : ""}" onclick="selectGW('')">全部网关 <span class="sub">${rows.length} 条</span></button>`;
+  for (const g of groups.values()) {
+    const st = statusMap.get(g.id);
+    const dotCls = st ? (st.online ? "on" : "off") : "";
+    const stateText = st ? (st.online ? "在线" : "离线") : "未加载";
+    html += `<button class="gw-chip ${selectedGW === g.id ? "active" : ""}" onclick="selectGW('${esc(g.id)}')">
+      <span class="dot ${dotCls}"></span>
+      <span>${esc(g.name)}</span>
+      <span class="sub">:${g.port || "-"} · ${stateText} · ${g.enabled}/${g.total}</span>
+    </button>`;
   }
-  sel.value = gws.has(prev) ? prev : "";
+  bar.innerHTML = html;
+}
+
+function selectGW(id) {
+  selectedGW = id;
+  renderGwBar();
+  renderTable();
 }
 
 function getFilteredIndices() {
-  const gw = document.getElementById("gwFilter").value.toUpperCase();
   const kw = document.getElementById("searchInput").value.trim().toLowerCase();
   const out = [];
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
-    if (gw && (r.gateway_id || "").toUpperCase() !== gw) continue;
+    if (selectedGW && (r.gateway_id || "").trim().toUpperCase() !== selectedGW) continue;
     if (kw) {
       const hay = `${r.gateway_name} ${r.gateway_id} ${r.gateway_port} ${r.unit_id} ${r.node_name} ${r.node_id}`.toLowerCase();
       if (!hay.includes(kw)) continue;
@@ -241,153 +463,265 @@ function getFilteredIndices() {
   return out;
 }
 
-function render() {
+function isRowChanged(i) {
+  return !savedSigSet.has(rowSig(rows[i]));
+}
+
+function renderTable() {
   const tbody = document.getElementById("tbody");
   const indices = getFilteredIndices();
+
   let html = "";
   for (const i of indices) {
     const r = rows[i];
-    html += `<tr class="${r.enabled ? "" : "disabled-row"}">
-      <td>${i + 1}</td>
-      <td class="w-name"><input type="text" value="${escapeAttr(r.gateway_name)}" onchange="upd(${i},'gateway_name',this.value)"></td>
-      <td class="w-hex"><input type="text" maxlength="8" value="${escapeAttr(r.gateway_id)}" onchange="upd(${i},'gateway_id',this.value.toUpperCase())"></td>
-      <td class="w-port"><input type="number" min="1" max="65535" value="${escapeAttr(r.gateway_port)}" onchange="updNum(${i},'gateway_port',this.value)"></td>
-      <td class="w-sm"><input type="number" min="1" max="247" value="${escapeAttr(r.unit_id)}" onchange="updNum(${i},'unit_id',this.value)"></td>
-      <td class="w-name"><input type="text" value="${escapeAttr(r.node_name)}" onchange="upd(${i},'node_name',this.value)"></td>
-      <td class="w-hex"><input type="text" maxlength="8" value="${escapeAttr(r.node_id)}" onchange="upd(${i},'node_id',this.value.toUpperCase())"></td>
-      <td class="w-sm"><input type="number" min="1" max="247" value="${escapeAttr(r.meter_addr || 1)}" onchange="updNum(${i},'meter_addr',this.value)"></td>
-      <td style="text-align:center"><input type="checkbox" ${r.enabled ? "checked" : ""} onchange="updBool(${i},this.checked)"></td>
-      <td><button class="sm danger" onclick="delRow(${i})">删除</button></td>
+    const cls = [r.enabled ? "" : "disabled-row", isRowChanged(i) ? "changed" : ""].filter(Boolean).join(" ");
+    html += `<tr class="${cls}">
+      <td class="idx">${i + 1}</td>
+      <td>${esc(r.gateway_name)}</td>
+      <td class="mono">${esc((r.gateway_id || "").toUpperCase())}</td>
+      <td>${esc(r.gateway_port)}</td>
+      <td>${esc(r.unit_id)}</td>
+      <td>${esc(r.node_name)}</td>
+      <td class="mono">${esc((r.node_id || "").toUpperCase())}</td>
+      <td>${esc(r.meter_addr || 1)}</td>
+      <td style="text-align:center"><label class="switch"><input type="checkbox" ${r.enabled ? "checked" : ""} onchange="toggleRow(${i},this.checked)"><span class="slider"></span></label></td>
+      <td class="actions">
+        <button class="row-btn" onclick="openEditModal(${i})">编辑</button>
+        <button class="row-btn del" onclick="delRow(${i})">删除</button>
+      </td>
     </tr>`;
   }
-  tbody.innerHTML = html || `<tr><td colspan="10" style="text-align:center;color:#6b7280;padding:24px;">暂无数据</td></tr>`;
+  tbody.innerHTML = html || `<tr><td colspan="10" style="text-align:center;color:#667085;padding:30px;">暂无数据</td></tr>`;
+
   const enabledCount = rows.filter(r => r.enabled).length;
-  document.getElementById("rowCount").textContent = `显示 ${indices.length} / 共 ${rows.length} 条（启用 ${enabledCount} 条）`;
+  document.getElementById("rowCount").textContent = `显示 ${indices.length} / 共 ${rows.length} 条（已启用 ${enabledCount} 条）`;
 }
 
-function upd(i, k, v) { rows[i][k] = v.trim(); setDirty(true); if (k === "gateway_id" || k === "gateway_name") refreshGwFilter(); }
-function updNum(i, k, v) { rows[i][k] = parseInt(v, 10) || 0; setDirty(true); }
-function updBool(i, v) { rows[i].enabled = v; setDirty(true); render(); }
-function delRow(i) { rows.splice(i, 1); setDirty(true); refreshGwFilter(); render(); }
+// --- Edit / Add Modal ---
+function clearEditInvalid() {
+  for (const id of ["fGwName", "fGwId", "fGwPort", "fUnitId", "fNodeName", "fNodeId", "fMeterAddr"]) {
+    document.getElementById(id).classList.remove("invalid");
+  }
+  const errEl = document.getElementById("editErr");
+  errEl.className = "form-err";
+  errEl.textContent = "";
+}
 
-function addRow() {
-  const gw = document.getElementById("gwFilter").value.toUpperCase();
-  const base = rows.find(r => !gw || (r.gateway_id || "").toUpperCase() === gw) || {
-    gateway_name: "gw1", gateway_id: "00000001", gateway_port: 15001
+function openEditModal(index) {
+  editingIndex = index;
+  clearEditInvalid();
+  let data;
+  if (index >= 0) {
+    document.getElementById("editTitle").textContent = `编辑配置（第 ${index + 1} 行）`;
+    data = rows[index];
+  } else {
+    document.getElementById("editTitle").textContent = "新增配置";
+    const base = rows.find(r => !selectedGW || (r.gateway_id || "").toUpperCase() === selectedGW) || {
+      gateway_name: "gw1", gateway_id: "00000001", gateway_port: 15001
+    };
+    const used = new Set(rows.filter(r => (r.gateway_id || "").toUpperCase() === (base.gateway_id || "").toUpperCase()).map(r => r.unit_id));
+    let nextUnit = 1;
+    while (used.has(nextUnit) && nextUnit <= 247) nextUnit++;
+    data = {
+      gateway_name: base.gateway_name,
+      gateway_id: (base.gateway_id || "").toUpperCase(),
+      gateway_port: base.gateway_port,
+      unit_id: nextUnit,
+      node_name: "",
+      node_id: "",
+      meter_addr: 1,
+      enabled: true
+    };
+  }
+  document.getElementById("fGwName").value = data.gateway_name || "";
+  document.getElementById("fGwId").value = (data.gateway_id || "").toUpperCase();
+  document.getElementById("fGwPort").value = data.gateway_port || "";
+  document.getElementById("fUnitId").value = data.unit_id || "";
+  document.getElementById("fNodeName").value = data.node_name || "";
+  document.getElementById("fNodeId").value = (data.node_id || "").toUpperCase();
+  document.getElementById("fMeterAddr").value = data.meter_addr || 1;
+  document.getElementById("fEnabled").checked = !!data.enabled;
+
+  document.getElementById("editModal").classList.add("show");
+  setTimeout(() => document.getElementById("fNodeName").focus(), 20);
+}
+
+function closeEditModal() {
+  document.getElementById("editModal").classList.remove("show");
+}
+
+function submitEdit() {
+  clearEditInvalid();
+  const candidate = {
+    gateway_name: document.getElementById("fGwName").value.trim(),
+    gateway_id: document.getElementById("fGwId").value.trim().toUpperCase(),
+    gateway_port: parseInt(document.getElementById("fGwPort").value, 10) || 0,
+    unit_id: parseInt(document.getElementById("fUnitId").value, 10) || 0,
+    node_name: document.getElementById("fNodeName").value.trim(),
+    node_id: document.getElementById("fNodeId").value.trim().toUpperCase(),
+    meter_addr: parseInt(document.getElementById("fMeterAddr").value, 10) || 1,
+    enabled: document.getElementById("fEnabled").checked
   };
-  const used = new Set(rows.filter(r => (r.gateway_id || "").toUpperCase() === base.gateway_id.toUpperCase()).map(r => r.unit_id));
-  let nextUnit = 1;
-  while (used.has(nextUnit) && nextUnit <= 247) nextUnit++;
-  rows.push({
-    gateway_name: base.gateway_name,
-    gateway_id: base.gateway_id.toUpperCase(),
-    gateway_port: base.gateway_port,
-    unit_id: nextUnit,
-    node_name: "",
-    node_id: "",
-    meter_addr: 1,
-    enabled: true
-  });
-  setDirty(true);
-  render();
-  const inputs = document.querySelectorAll("#tbody tr:last-child input[type='text']");
-  if (inputs[2]) inputs[2].focus();
+
+  const errors = [];
+  const mark = (id, msg) => {
+    document.getElementById(id).classList.add("invalid");
+    errors.push(msg);
+  };
+
+  if (!candidate.gateway_name) mark("fGwName", "网关名称不能为空");
+  if (!HEX8.test(candidate.gateway_id)) mark("fGwId", "网关ID 必须为 8 位十六进制");
+  if (!(candidate.gateway_port >= 1 && candidate.gateway_port <= 65535)) mark("fGwPort", "采集端口范围须为 1–65535");
+  else if (gwListenPort > 0 && candidate.gateway_port === gwListenPort) mark("fGwPort", `采集端口不能与网关接入口 ${gwListenPort} 冲突`);
+  else if (webPort > 0 && candidate.gateway_port === webPort) mark("fGwPort", `采集端口不能与 Web 管理端口 ${webPort} 冲突`);
+  if (!(candidate.unit_id >= 1 && candidate.unit_id <= 247)) mark("fUnitId", "采集站号范围须为 1–247");
+  if (!candidate.node_name) mark("fNodeName", "节点名称不能为空");
+  if (!HEX8.test(candidate.node_id)) mark("fNodeId", "节点ID 必须为 8 位十六进制");
+  if (!(candidate.meter_addr >= 1 && candidate.meter_addr <= 247)) mark("fMeterAddr", "设备站号范围须为 1–247");
+
+  for (let i = 0; i < rows.length; i++) {
+    if (i === editingIndex) continue;
+    const r = rows[i];
+    const rGwId = (r.gateway_id || "").toUpperCase();
+    const rNodeId = (r.node_id || "").toUpperCase();
+    if (candidate.gateway_id && rGwId === candidate.gateway_id) {
+      if (r.gateway_name !== candidate.gateway_name) {
+        mark("fGwName", `与同网关ID [${candidate.gateway_id}] 第 ${i + 1} 行的网关名称「${r.gateway_name}」不一致`);
+      }
+      if (r.gateway_port !== candidate.gateway_port) {
+        mark("fGwPort", `与同网关ID [${candidate.gateway_id}] 第 ${i + 1} 行的采集端口 ${r.gateway_port} 不一致`);
+      }
+      if (r.unit_id === candidate.unit_id) {
+        mark("fUnitId", `与同网关第 ${i + 1} 行采集站号 ${candidate.unit_id} 重复`);
+      }
+    } else if (candidate.gateway_port && r.gateway_port === candidate.gateway_port) {
+      mark("fGwPort", `采集端口 ${candidate.gateway_port} 已被网关 ${r.gateway_name} 占用`);
+    }
+    if (candidate.node_id && rNodeId === candidate.node_id) {
+      mark("fNodeId", `节点ID ${candidate.node_id} 与第 ${i + 1} 行「${r.node_name}」重复`);
+    }
+  }
+
+  if (errors.length > 0) {
+    const errEl = document.getElementById("editErr");
+    errEl.className = "form-err show";
+    errEl.textContent = [...new Set(errors)].join("\n");
+    return;
+  }
+
+  if (editingIndex >= 0) {
+    rows[editingIndex] = candidate;
+  } else {
+    rows.push(candidate);
+  }
+  sortRows();
+  syncDirty();
+  closeEditModal();
+  renderGwBar();
+  renderTable();
+}
+
+function toggleRow(i, flag) {
+  rows[i].enabled = flag;
+  syncDirty();
+  renderGwBar();
+  renderTable();
+}
+
+function delRow(i) {
+  const r = rows[i];
+  const label = r.node_name || r.node_id || `第 ${i + 1} 行`;
+  if (!confirm(`确定删除「${label}」吗？（需点击“保存并重启”后生效）`)) return;
+  rows.splice(i, 1);
+  syncDirty();
+  renderGwBar();
+  renderTable();
 }
 
 function batchSetEnabled(flag) {
   const indices = getFilteredIndices();
   if (!indices.length) return;
+  const action = flag ? "启用" : "停用";
+  if (!confirm(`确定将当前显示的 ${indices.length} 条记录全部${action}吗？（需点击“保存并重启”后生效）`)) return;
   for (const i of indices) rows[i].enabled = flag;
-  setDirty(true);
-  render();
+  syncDirty();
+  renderGwBar();
+  renderTable();
 }
 
-function exportCSV() {
-  window.location.href = "/api/routes/export";
-}
+function exportCSV() { window.location.href = "/api/routes/export"; }
 
+// --- Import Modal ---
+function clearImportErr() {
+  const el = document.getElementById("importErr");
+  el.className = "form-err";
+  el.textContent = "";
+}
 function openImport() {
+  clearImportErr();
   document.getElementById("importModal").classList.add("show");
 }
-function closeImport() {
-  document.getElementById("importModal").classList.remove("show");
+function closeImport() { document.getElementById("importModal").classList.remove("show"); }
+
+function decodeCsvBytes(buf) {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(buf);
+  } catch (e) {
+    return new TextDecoder("gb18030").decode(buf);
+  }
 }
 
 document.getElementById("csvFile").addEventListener("change", (e) => {
   const file = e.target.files[0];
   if (!file) return;
   const reader = new FileReader();
-  reader.onload = () => { document.getElementById("importText").value = reader.result || ""; };
-  reader.readAsText(file, "utf-8");
+  reader.onload = () => {
+    clearImportErr();
+    document.getElementById("importText").value = decodeCsvBytes(reader.result);
+    e.target.value = "";
+  };
+  reader.readAsArrayBuffer(file);
 });
 
 async function doImport() {
+  clearImportErr();
   clearMsg();
   const text = document.getElementById("importText").value;
-  const mode = document.querySelector("input[name='importMode']:checked").value;
   try {
     const data = await api("/api/routes/import", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, mode })
+      body: JSON.stringify({ text })
     });
     rows = data.rows || [];
-    setDirty(true);
+    sortRows();
+    syncDirty();
     closeImport();
-    refreshGwFilter();
-    render();
-    showMsg("info", `已导入 ${data.imported} 条（当前共 ${data.total} 条），请检查后点击“保存”或“保存并重启”写入磁盘。`);
+    renderGwBar();
+    renderTable();
   } catch (e) {
-    showMsg("err", e.message);
+    const el = document.getElementById("importErr");
+    el.className = "form-err show";
+    el.textContent = e.message;
   }
 }
 
-async function validateRows() {
+async function saveAndRestart() {
   clearMsg();
-  try {
-    const data = await api("/api/routes/validate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ rows })
-    });
-    rows = data.rows || rows;
-    render();
-    showMsg("ok", `校验通过，共 ${data.count} 条合法路由。`);
-  } catch (e) {
-    showMsg("err", "校验失败：" + e.message);
-  }
-}
-
-async function saveRows(restart) {
-  clearMsg();
-  if (restart && !confirm("确认保存当前路由配置并立即重启服务以生效？")) return;
+  const tip = dirty
+    ? "确认保存当前全部修改并立即重启服务生效？"
+    : "当前没有未保存修改，仍要重启服务吗？";
+  if (!confirm(tip)) return;
   try {
     const data = await api("/api/routes/save", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ rows, restart })
+      body: JSON.stringify({ rows })
     });
-    setDirty(false);
-    if (restart) {
-      waitForRestart(data.started_at || currentStartedAt);
-    } else {
-      showMsg("ok", `已保存 ${data.count} 条路由（已自动备份为 routes.csv.bak），点击“重启服务”后生效。`);
-      loadRoutes();
-    }
-  } catch (e) {
-    showMsg("err", "保存失败：" + e.message);
-  }
-}
-
-async function restartOnly() {
-  clearMsg();
-  if (dirty && !confirm("检测到有未保存修改！仍要直接重启服务吗？（未保存内容会丢失）")) return;
-  if (!dirty && !confirm("确认重启 lora-rtu-bridge 服务？")) return;
-  try {
-    const data = await api("/api/restart", { method: "POST" });
+    markSaved(rows);
     waitForRestart(data.started_at || currentStartedAt);
   } catch (e) {
-    showMsg("err", "触发重启失败：" + e.message);
+    showMsg("err", "保存失败：" + e.message);
   }
 }
 
@@ -395,8 +729,8 @@ async function waitForRestart(oldStartedAt) {
   const modal = document.getElementById("restartModal");
   const title = document.getElementById("restartTitle");
   const hint = document.getElementById("restartHint");
-  title.textContent = "正在重启服务...";
-  hint.textContent = "Docker 将在约 1 秒内自动拉起并加载最新配置，请稍候。";
+  title.textContent = "正在重启服务";
+  hint.textContent = "约 1 秒后自动恢复并加载最新配置，请稍候。";
   modal.classList.add("show");
 
   for (let i = 0; i < 20; i++) {
@@ -405,7 +739,7 @@ async function waitForRestart(oldStartedAt) {
       const data = await api("/api/status");
       if (data.started_at && data.started_at !== oldStartedAt) {
         modal.classList.remove("show");
-        showMsg("ok", "重启成功，最新路由配置已生效。");
+        showMsg("ok", "重启成功，最新配置已生效。");
         await loadStatus();
         await loadRoutes();
         return;
@@ -415,12 +749,44 @@ async function waitForRestart(oldStartedAt) {
     }
   }
   title.textContent = "未检测到自动重启";
-  hint.textContent = "配置已保存并已退出服务；如果是非 Docker 环境，请手动重新启动程序后刷新此页面。";
+  hint.textContent = "配置已保存并停止服务；非 Docker 环境请手动重启程序后刷新页面。";
   setTimeout(() => modal.classList.remove("show"), 4000);
 }
 
-document.getElementById("gwFilter").addEventListener("change", render);
-document.getElementById("searchInput").addEventListener("input", render);
+async function loadStatus() {
+  try {
+    const data = await api("/api/status");
+    currentStartedAt = data.started_at || "";
+    gwStatuses = data.gateways || [];
+    if (data.gw_listen_port > 0) gwListenPort = data.gw_listen_port;
+    if (data.web_port > 0) webPort = data.web_port;
+    document.getElementById("modePill").textContent = "模式：" + (data.mode || "-");
+    renderGwBar();
+  } catch (e) {
+    // ignore transient poll errors
+  }
+}
+
+async function loadRoutes() {
+  try {
+    const data = await api("/api/routes");
+    rows = cloneRows(data.rows || []);
+    sortRows();
+    markSaved(rows);
+    renderGwBar();
+    renderTable();
+  } catch (e) {
+    showMsg("err", "加载路由失败：" + e.message);
+  }
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    closeEditModal();
+    closeImport();
+  }
+});
+document.getElementById("searchInput").addEventListener("input", renderTable);
 
 loadStatus();
 loadRoutes();

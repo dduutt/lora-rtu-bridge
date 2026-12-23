@@ -218,8 +218,13 @@ func parseRouteRow(rec []string, lineNo, gwListenPort int) (rawRoute, error) {
 }
 
 var expectedCSVHeader = []string{
-	"gateway_name", "gateway_id", "gateway_port", "unit_id",
-	"node_name", "node_id", "meter_addr", "enabled",
+	"网关名称", "网关ID", "采集端口", "采集站号",
+	"节点名称", "节点ID", "设备站号", "启用",
+}
+
+// CSVHeader returns a copy of the canonical Chinese CSV header columns.
+func CSVHeader() []string {
+	return append([]string(nil), expectedCSVHeader...)
 }
 
 // LoadRoutes reads and strictly validates routes.csv.
@@ -233,7 +238,8 @@ func LoadRoutes(path string, gwListenPort int) ([]*GatewayConfig, error) {
 
 func parseHex4(s string) ([4]byte, error) {
 	var out [4]byte
-	s = strings.TrimSpace(s)
+	// Also strip Excel text formula wrapping like ="00200101".
+	s = strings.Trim(s, "=\" \t\r\n")
 	if len(s) != 8 {
 		return out, fmt.Errorf("expected 8 hex chars, got %q", s)
 	}
@@ -260,9 +266,21 @@ func ParseRouteRows(data []byte, gwListenPort int) ([]RouteRow, error) {
 	return rows, err
 }
 
-// FormatRoutesCSV serializes RouteRow entries into normalized routes.csv bytes.
+// FormatRoutesCSV serializes RouteRow entries into normalized UTF-8 BOM CSV bytes
+// so Excel opens Chinese headers and names cleanly.
 func FormatRoutesCSV(rows []RouteRow) []byte {
+	return formatRoutesCSV(rows, false)
+}
+
+// FormatRoutesCSVForExcel wraps 8-char hex IDs as ="00200101" with UTF-8 BOM so
+// Windows Excel preserves leading zeros and hex IDs containing 'E'.
+func FormatRoutesCSVForExcel(rows []RouteRow) []byte {
+	return formatRoutesCSV(rows, true)
+}
+
+func formatRoutesCSV(rows []RouteRow, excelQuoteIDs bool) []byte {
 	var buf bytes.Buffer
+	buf.Write([]byte{0xEF, 0xBB, 0xBF})
 	w := csv.NewWriter(&buf)
 	_ = w.Write(expectedCSVHeader)
 	for _, row := range rows {
@@ -274,13 +292,19 @@ func FormatRoutesCSV(rows []RouteRow) []byte {
 		if meterAddr == 0 {
 			meterAddr = 1
 		}
+		gwID := strings.ToUpper(strings.TrimSpace(row.GatewayID))
+		nodeID := strings.ToUpper(strings.TrimSpace(row.NodeID))
+		if excelQuoteIDs {
+			gwID = fmt.Sprintf(`="%s"`, gwID)
+			nodeID = fmt.Sprintf(`="%s"`, nodeID)
+		}
 		_ = w.Write([]string{
 			strings.TrimSpace(row.GatewayName),
-			strings.ToUpper(strings.TrimSpace(row.GatewayID)),
+			gwID,
 			strconv.Itoa(row.GatewayPort),
 			strconv.Itoa(row.UnitID),
 			strings.TrimSpace(row.NodeName),
-			strings.ToUpper(strings.TrimSpace(row.NodeID)),
+			nodeID,
 			strconv.Itoa(meterAddr),
 			enabled,
 		})
