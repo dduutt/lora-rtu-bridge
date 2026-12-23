@@ -1,4 +1,6 @@
-FROM golang:1.22-alpine AS builder
+FROM docker.m.daocloud.io/library/golang:1.22-alpine AS builder
+
+ENV GOPROXY=https://goproxy.cn,direct
 
 WORKDIR /src
 COPY go.mod go.sum ./

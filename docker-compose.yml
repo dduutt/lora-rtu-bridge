@@ -1,5 +1,6 @@
 services:
   lora-rtu-bridge:
+    image: lora-rtu-bridge:v1.0
     build: .
     container_name: lora-rtu-bridge
     restart: unless-stopped
