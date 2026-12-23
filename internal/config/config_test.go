@@ -20,7 +20,7 @@ client_read_timeout: 5m
 	if err != nil {
 		t.Fatalf("expected valid config, got %v", err)
 	}
-	if cfg.Mode != "dev" || cfg.QueueSize != 4 || cfg.MaxClientsPerGateway != 2 {
+	if cfg.Mode != "dev" || cfg.QueueSize != 4 || cfg.MaxClientsPerGateway != 2 || cfg.WebListen != ":15080" {
 		t.Fatalf("unexpected parsed config: %+v", cfg)
 	}
 
@@ -31,6 +31,8 @@ client_read_timeout: 5m
 		{"unknown field", "mode: prod\nfoo: bar\n"},
 		{"invalid mode", "mode: test\n"},
 		{"bad listen addr", "gateway_listen: \"notaport\"\n"},
+		{"empty web listen", "web_listen: \"\"\n"},
+		{"web conflicts gw listen", "gateway_listen: \":15000\"\nweb_listen: \":15000\"\n"},
 		{"zero queue", "queue_size: 0\n"},
 		{"zero max clients", "max_clients_per_gateway: 0\n"},
 		{"zero response timeout", "response_timeout: 0s\n"},
@@ -70,6 +72,11 @@ func TestParseRoutes(t *testing.T) {
 		t.Fatalf("expected empty meter_addr default 1, got %d", gws[0].Routes[1].MeterAddr)
 	}
 
+	emptyGws, emptyRows, err := parseRoutesInternal([]byte(header), 15000)
+	if err != nil || len(emptyGws) != 0 || emptyRows == nil || len(emptyRows) != 0 {
+		t.Fatalf("expected valid empty header-only csv, got gws=%v rows=%#v err=%v", emptyGws, emptyRows, err)
+	}
+
 	errCases := []struct {
 		name string
 		csv  string
@@ -86,7 +93,6 @@ func TestParseRoutes(t *testing.T) {
 		{"bad meter_addr", header + "gw1,00000001,15001,1,m1,00209713,0,1\n", "meter_addr"},
 		{"bad enabled", header + "gw1,00000001,15001,1,m1,00209713,1,2\n", "enabled"},
 		{"bad hex id", header + "gw1,0000001,15001,1,m1,00209713,1,1\n", "8 hex chars"},
-		{"empty entries", header, "no gateway"},
 	}
 	for _, tc := range errCases {
 		t.Run(tc.name, func(t *testing.T) {

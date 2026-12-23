@@ -42,7 +42,6 @@ type Config struct {
 	InterRequestGap      time.Duration `yaml:"inter_request_gap"`
 	ClientReadTimeout    time.Duration `yaml:"client_read_timeout"`
 	WebListen            string        `yaml:"web_listen"`
-	WebPassword          string        `yaml:"web_password"`
 }
 
 // RouteRow represents one raw CSV row (including disabled rows) for Web editing.
@@ -90,6 +89,7 @@ func ParseConfig(data []byte) (Config, error) {
 		DrainWindow:          500 * time.Millisecond,
 		InterRequestGap:      50 * time.Millisecond,
 		ClientReadTimeout:    5 * time.Minute,
+		WebListen:            ":15080",
 	}
 
 	dec := yaml.NewDecoder(bytes.NewReader(data))
@@ -127,15 +127,13 @@ func ParseConfig(data []byte) (Config, error) {
 		return Config{}, fmt.Errorf("client_read_timeout must be > 0, got %s", cfg.ClientReadTimeout)
 	}
 	cfg.WebListen = strings.TrimSpace(cfg.WebListen)
-	if cfg.WebListen != "" {
-		webPort, err := ParseListenPort(cfg.WebListen)
-		if err != nil {
-			return Config{}, fmt.Errorf("invalid web_listen %q: %w", cfg.WebListen, err)
-		}
-		gwPort, _ := ParseListenPort(cfg.GatewayListen)
-		if webPort == gwPort {
-			return Config{}, fmt.Errorf("web_listen port %d conflicts with gateway_listen port", webPort)
-		}
+	webPort, err := ParseListenPort(cfg.WebListen)
+	if err != nil {
+		return Config{}, fmt.Errorf("invalid web_listen %q: %w", cfg.WebListen, err)
+	}
+	gwPort, _ := ParseListenPort(cfg.GatewayListen)
+	if webPort == gwPort {
+		return Config{}, fmt.Errorf("web_listen port %d conflicts with gateway_listen port", webPort)
 	}
 	return cfg, nil
 }
@@ -347,7 +345,7 @@ func parseRoutesInternal(data []byte, gwListenPort int) ([]*GatewayConfig, []Rou
 	seenUnits := make(map[[4]byte]map[byte]struct{})
 	seenNodeID := make(map[[4]byte]string)
 	var order []*GatewayConfig
-	var rows []RouteRow
+	rows := make([]RouteRow, 0)
 
 	for i, rec := range records[1:] {
 		lineNo := i + 2
@@ -415,8 +413,5 @@ func parseRoutesInternal(data []byte, gwListenPort int) ([]*GatewayConfig, []Rou
 		}
 	}
 
-	if len(order) == 0 {
-		return nil, nil, errors.New("routes csv has no gateway entries")
-	}
 	return order, rows, nil
 }

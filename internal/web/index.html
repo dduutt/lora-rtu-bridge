@@ -86,7 +86,6 @@
   .msg.show { display: block; }
   .msg.ok { background: var(--ok-soft); border-color: var(--ok-border); color: var(--ok); }
   .msg.err { background: var(--err-soft); border-color: var(--err-border); color: var(--err); }
-  .msg.info { background: var(--accent-soft); border-color: var(--border-strong); color: var(--text); }
 
   /* Card & toolbar */
   .card {
@@ -141,11 +140,6 @@
   td.idx { color: var(--muted); font-size: 12px; width: 46px; text-align: center; }
   td.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .02em; }
   td.actions { text-align: right; width: 104px; }
-  .state-tag {
-    display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px;
-    border: 1px solid var(--border); color: var(--muted); background: var(--surface-sub);
-  }
-  .state-tag.on { color: var(--ok); border-color: var(--ok-border); background: var(--ok-soft); }
 
   .meta {
     flex-shrink: 0;
@@ -179,7 +173,6 @@
   .form-item input[type="text"], .form-item input[type="number"] { width: 100%; padding: 7px 10px; }
   .form-item input.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; text-transform: uppercase; }
   .form-item input.invalid { border-color: var(--err); background: var(--err-soft); color: var(--err); }
-  .form-item.full { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 10px; margin-top: 2px; }
   .form-err {
     display: none; margin-top: 12px; padding: 8px 10px; border-radius: 6px;
     background: var(--err-soft); border: 1px solid var(--err-border);
@@ -202,12 +195,6 @@
   .switch input:checked + .slider { background: var(--ok); }
   .switch input:checked + .slider:before { transform: translateX(15px); }
 
-  .modal textarea {
-    width: 100%; height: 210px; padding: 8px 10px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
-    border: 1px solid var(--border-strong); border-radius: 6px; resize: vertical;
-  }
-  .import-opts { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-bottom: 10px; font-size: 13px; }
   .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 </style>
 </head>
@@ -317,17 +304,14 @@
 
 <!-- Import Modal -->
 <div class="modal-bg" id="importModal">
-  <div class="modal">
+  <div class="modal narrow">
     <h2>批量导入</h2>
     <p class="hint">
-      选择 <b>.csv</b> 文件，或直接从 Excel 复制粘贴多行数据（自动识别逗号或制表符，可不带表头）。<br>
+      选择带表头的 <b>.csv</b> 文件（自动兼容 UTF-8 与 Excel GBK 编码）。<br>
       导入将<b>整表替换</b>当前表格内容，点击右上角「保存并重启」后生效，刷新可放弃。<br>
-      列顺序：<b>网关名称, 网关ID, 采集端口, 采集站号, 节点名称, 节点ID, 设备站号, 启用</b>
+      表头：<b>网关名称, 网关ID, 采集端口, 采集站号, 节点名称, 节点ID, 设备站号, 启用</b>
     </p>
-    <div class="import-opts">
-      <input type="file" id="csvFile" accept=".csv,.txt">
-    </div>
-    <textarea id="importText" placeholder="网关名称,网关ID,采集端口,采集站号,节点名称,节点ID,设备站号,启用&#10;gw1,060833B5,15001,1,电表_1,00209713,1,1"></textarea>
+    <input type="file" id="csvFile" accept=".csv">
     <div class="form-err" id="importErr"></div>
     <div class="modal-actions">
       <button onclick="closeImport()">取消</button>
@@ -652,6 +636,8 @@ function batchSetEnabled(flag) {
 function exportCSV() { window.location.href = "/api/routes/export"; }
 
 // --- Import Modal ---
+let importFileText = "";
+
 function clearImportErr() {
   const el = document.getElementById("importErr");
   el.className = "form-err";
@@ -659,6 +645,8 @@ function clearImportErr() {
 }
 function openImport() {
   clearImportErr();
+  importFileText = "";
+  document.getElementById("csvFile").value = "";
   document.getElementById("importModal").classList.add("show");
 }
 function closeImport() { document.getElementById("importModal").classList.remove("show"); }
@@ -673,12 +661,12 @@ function decodeCsvBytes(buf) {
 
 document.getElementById("csvFile").addEventListener("change", (e) => {
   const file = e.target.files[0];
+  importFileText = "";
   if (!file) return;
   const reader = new FileReader();
   reader.onload = () => {
     clearImportErr();
-    document.getElementById("importText").value = decodeCsvBytes(reader.result);
-    e.target.value = "";
+    importFileText = decodeCsvBytes(reader.result);
   };
   reader.readAsArrayBuffer(file);
 });
@@ -686,12 +674,17 @@ document.getElementById("csvFile").addEventListener("change", (e) => {
 async function doImport() {
   clearImportErr();
   clearMsg();
-  const text = document.getElementById("importText").value;
+  if (!importFileText.trim()) {
+    const el = document.getElementById("importErr");
+    el.className = "form-err show";
+    el.textContent = "请先选择 CSV 文件";
+    return;
+  }
   try {
     const data = await api("/api/routes/import", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text })
+      body: JSON.stringify({ text: importFileText })
     });
     rows = data.rows || [];
     sortRows();

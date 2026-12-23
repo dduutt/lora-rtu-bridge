@@ -13,7 +13,7 @@ main.go                  # 启动 -> LG210接入(4B注册) -> 上位机接入 ->
 internal/config/         # config.yaml (KnownFields) + routes.csv 强校验
 internal/modbus/         # 纯函数协议核（校验 / 下行组帧 / 流拼帧 / 回包 / CRC）
 internal/gateway/        # 网关协程、上位机接入与 CST+8 事件日志
-internal/web/            # 可选内置单页 Web 配置管理（零外部依赖）
+internal/web/            # 内置单页 Web 配置管理（零外部依赖，常驻启动）
 config/                  # 运行时配置文件目录（./config:/app/config:rw）
 sim/main.go              # 独立 3 网关 × 50 块表仿真验收工具
 test/config/             # 仿真专用配置目录（与生产 config/ 隔离）
@@ -68,15 +68,15 @@ docker compose up -d --build
 docker logs -f lora-rtu-bridge
 ```
 
-容器以 `65532:65532`、`read_only: true` 挂载 `./config:/app/config:rw` 运行，映射 `15000`、`15001–15003` 以及可选 Web 配置端口 `15080`。
+容器以 `65532:65532`、`read_only: true` 挂载 `./config:/app/config:rw` 运行，映射 `15000`、`15001–15003` 以及 Web 配置端口 `15080`。
 
-## 内置 Web 路由配置（可选）
+## 内置 Web 路由配置
 
-在 `config/config.yaml` 中设置 `web_listen: ":15080"`（留空关闭）和可选 `web_password` 后，浏览器打开 `http://<服务器IP>:15080` 即可：
-- 查看各网关在线状态与电表列表（支持筛选、搜索、新增/编辑/删除、批量启停）
-- **批量导入**：上传 `.csv` 或直接粘贴 Excel 多行内容（支持合并更新 / 整表替换）
+服务启动时默认开启 Web 页面（`web_listen: ":15080"`），首次部署无需预置 `routes.csv`。浏览器打开 `http://<服务器IP>:15080` 即可：
+- 查看各网关在线状态与电表列表（支持筛选、搜索、新增/编辑/删除、启停开关、批量启停）
+- **批量导入**：上传带中文表头的 `.csv` 文件（自动兼容 UTF-8 / Excel GBK 编码，整表替换）
 - **强校验与自动备份**：保存前调用 `ParseRoutes` 校验，自动备份为 `routes.csv.bak` 并原子替换
-- **一键重启**：点击“保存并重启”或“重启服务”后进程优雅退出，由 Docker `restart: unless-stopped` 自动拉起加载新配置
+- **保存并重启**：点击右上角“保存并重启”后落盘并优雅退出，由 Docker `restart: unless-stopped` 自动拉起加载新配置
 
 ## 关键日志事件（`CST+8`）
 

@@ -15,7 +15,7 @@ import (
 	"lora-rtu-bridge/internal/config"
 )
 
-func setupTestServer(t *testing.T, password string, onRestart func()) (*Server, string) {
+func setupTestServer(t *testing.T, onRestart func()) (*Server, string) {
 	t.Helper()
 	dir := t.TempDir()
 	routesPath := filepath.Join(dir, "routes.csv")
@@ -30,7 +30,6 @@ func setupTestServer(t *testing.T, password string, onRestart func()) (*Server, 
 		Mode:         "prod",
 		GWListenPort: 15000,
 		WebPort:      15080,
-		Password:     password,
 		StartedAt:    time.Unix(1700000000, 0),
 		StatusFunc: func() []GatewayStatus {
 			return []GatewayStatus{{Name: "gw1", ID: "060833B5", Port: 15001, Online: true, EnabledMeters: 1}}
@@ -55,28 +54,44 @@ func doJSON(t *testing.T, h http.Handler, method, target string, body any) *http
 	return rec
 }
 
-func TestWebAuth(t *testing.T) {
-	srv, _ := setupTestServer(t, "secret", nil)
+func TestWebMissingRoutesFile(t *testing.T) {
+	routesPath := filepath.Join(t.TempDir(), "sub", "routes.csv")
+	srv := New(Options{
+		RoutesPath:   routesPath,
+		Mode:         "prod",
+		GWListenPort: 15000,
+		WebPort:      15080,
+		StartedAt:    time.Unix(1700000000, 0),
+	})
 	h := srv.Handler()
 
-	req := httptest.NewRequest("GET", "/api/status", nil)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("expected 401 without auth, got %d", rec.Code)
+	rec := doJSON(t, h, "GET", "/api/routes", nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"rows":[]`) {
+		t.Fatalf("expected empty rows for missing file, got %d %s", rec.Code, rec.Body.String())
 	}
 
-	req2 := httptest.NewRequest("GET", "/api/status", nil)
-	req2.SetBasicAuth("admin", "secret")
-	rec2 := httptest.NewRecorder()
-	h.ServeHTTP(rec2, req2)
-	if rec2.Code != http.StatusOK {
-		t.Fatalf("expected 200 with auth, got %d", rec2.Code)
+	exp := httptest.NewRecorder()
+	h.ServeHTTP(exp, httptest.NewRequest("GET", "/api/routes/export", nil))
+	if exp.Code != http.StatusOK || !strings.Contains(exp.Body.String(), "网关名称") {
+		t.Fatalf("expected header-only export for missing file, got %d %q", exp.Code, exp.Body.String())
+	}
+
+	saveRec := doJSON(t, h, "POST", "/api/routes/save", routesPayload{
+		Rows: []config.RouteRow{{GatewayName: "gw1", GatewayID: "060833B5", GatewayPort: 15001, UnitID: 1, NodeName: "m1", NodeID: "00209713", MeterAddr: 1, Enabled: true}},
+	})
+	if saveRec.Code != http.StatusOK {
+		t.Fatalf("expected first save to create routes.csv, got %d %s", saveRec.Code, saveRec.Body.String())
+	}
+	if _, err := os.Stat(routesPath); err != nil {
+		t.Fatalf("expected routes.csv created: %v", err)
+	}
+	if _, err := os.Stat(routesPath + ".bak"); !os.IsNotExist(err) {
+		t.Fatalf("expected no .bak file on first create, got err=%v", err)
 	}
 }
 
 func TestWebGetIncludesDisabledAndIndex(t *testing.T) {
-	srv, _ := setupTestServer(t, "", nil)
+	srv, _ := setupTestServer(t, nil)
 	h := srv.Handler()
 
 	idx := httptest.NewRecorder()
@@ -102,7 +117,7 @@ func TestWebGetIncludesDisabledAndIndex(t *testing.T) {
 
 func TestWebValidateSaveBackupAndRestart(t *testing.T) {
 	var restarted atomic.Bool
-	srv, routesPath := setupTestServer(t, "", func() { restarted.Store(true) })
+	srv, routesPath := setupTestServer(t, func() { restarted.Store(true) })
 	h := srv.Handler()
 
 	// Duplicate global node_id must fail
@@ -167,24 +182,14 @@ func TestWebValidateSaveBackupAndRestart(t *testing.T) {
 }
 
 func TestWebImportReplaceAndErrorLine(t *testing.T) {
-	srv, _ := setupTestServer(t, "", nil)
+	srv, _ := setupTestServer(t, nil)
 	h := srv.Handler()
 
-	// Tab-separated (Excel copy-paste) without header replaces full table
-	tsv := "gw1\t060833B5\t15001\t1\tm1-upd\t00209713\t1\t1\n" +
-		"gw1\t060833B5\t15001\t3\tm3\t00209715\t1\t1\n"
-	rec := doJSON(t, h, "POST", "/api/routes/import", importPayload{Text: tsv})
-	if rec.Code != http.StatusOK {
-		t.Fatalf("tsv replace import failed: %d %s", rec.Code, rec.Body.String())
-	}
-	var resp struct {
-		Rows []config.RouteRow `json:"rows"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatal(err)
-	}
-	if len(resp.Rows) != 2 || resp.Rows[0].NodeName != "m1-upd" || resp.Rows[1].UnitID != 3 {
-		t.Fatalf("unexpected replace result: %+v", resp.Rows)
+	// Missing Chinese header (e.g. raw copy-paste / wrong CSV) must fail
+	headerless := "gw1\t060833B5\t15001\t1\tm1-upd\t00209713\t1\t1\n"
+	recBadHdr := doJSON(t, h, "POST", "/api/routes/import", importPayload{Text: headerless})
+	if recBadHdr.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for headerless/tsv import, got %d %s", recBadHdr.Code, recBadHdr.Body.String())
 	}
 
 	// Bad row returns line number error

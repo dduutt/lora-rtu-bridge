@@ -3,10 +3,7 @@
 package web
 
 import (
-	"bytes"
-	"crypto/subtle"
 	_ "embed"
-	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,7 +40,6 @@ type Options struct {
 	Mode         string
 	GWListenPort int
 	WebPort      int
-	Password     string
 	StartedAt    time.Time
 	StatusFunc   func() []GatewayStatus
 	OnRestart    func()
@@ -70,27 +66,11 @@ func New(opt Options) *Server {
 	mux.HandleFunc("POST /api/routes/import", s.handleImport)
 	mux.HandleFunc("POST /api/routes/save", s.handleSave)
 
-	s.handler = s.withAuth(mux)
+	s.handler = mux
 	return s
 }
 
 func (s *Server) Handler() http.Handler { return s.handler }
-
-func (s *Server) withAuth(next http.Handler) http.Handler {
-	if s.opt.Password == "" {
-		return next
-	}
-	want := []byte(s.opt.Password)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, pass, ok := r.BasicAuth()
-		if !ok || subtle.ConstantTimeCompare([]byte(pass), want) != 1 {
-			w.Header().Set("WWW-Authenticate", `Basic realm="lora-rtu-bridge"`)
-			http.Error(w, "Unauthorized", http.StatusUnauthorized)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
 
 func (s *Server) handleIndex(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -118,8 +98,12 @@ func (s *Server) handleGetRoutes(w http.ResponseWriter, _ *http.Request) {
 
 	rows, err := config.LoadRouteRows(s.opt.RoutesPath, s.opt.GWListenPort)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
+		if errors.Is(err, os.ErrNotExist) {
+			rows = []config.RouteRow{}
+		} else {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"rows": rows})
 }
@@ -129,8 +113,12 @@ func (s *Server) handleExport(w http.ResponseWriter, _ *http.Request) {
 	rows, err := config.LoadRouteRows(s.opt.RoutesPath, s.opt.GWListenPort)
 	s.mu.Unlock()
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
+		if errors.Is(err, os.ErrNotExist) {
+			rows = nil
+		} else {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
 	}
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="routes.csv"`)
@@ -181,12 +169,11 @@ func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	incomingCSV, err := normalizeImportText(p.Text)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
+	if strings.TrimSpace(p.Text) == "" {
+		writeErr(w, http.StatusBadRequest, "请先选择 CSV 文件")
 		return
 	}
-	rows, err := s.validateCSV(incomingCSV)
+	rows, err := s.validateCSV([]byte(p.Text))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -224,57 +211,11 @@ func (s *Server) validateCSV(data []byte) ([]config.RouteRow, error) {
 	return rows, nil
 }
 
-// normalizeImportText accepts comma- or tab-delimited text (e.g. Excel copy-paste)
-// with or without a header line, and outputs canonical CSV bytes.
-func normalizeImportText(text string) ([]byte, error) {
-	text = strings.TrimPrefix(text, "\uFEFF")
-	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
-
-	var dataLines []string
-	for _, raw := range lines {
-		trimmed := strings.TrimSpace(raw)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
-			continue
-		}
-		dataLines = append(dataLines, raw)
-	}
-	if len(dataLines) == 0 {
-		return nil, errors.New("导入内容为空")
-	}
-
-	delim := ','
-	if strings.Contains(dataLines[0], "\t") {
-		delim = '\t'
-	}
-
-	r := csv.NewReader(strings.NewReader(strings.Join(dataLines, "\n")))
-	r.Comma = delim
-	r.FieldsPerRecord = -1
-	r.TrimLeadingSpace = true
-	records, err := r.ReadAll()
-	if err != nil {
-		return nil, fmt.Errorf("解析导入文本失败: %w", err)
-	}
-	if len(records) == 0 {
-		return nil, errors.New("导入内容为空")
-	}
-
-	var buf bytes.Buffer
-	w := csv.NewWriter(&buf)
-	header := config.CSVHeader()
-	firstCol := strings.TrimSpace(records[0][0])
-	if firstCol != header[0] {
-		_ = w.Write(header)
-	}
-	for _, rec := range records {
-		_ = w.Write(rec)
-	}
-	w.Flush()
-	return buf.Bytes(), nil
-}
-
 func atomicWriteWithBackup(path string, data []byte) error {
 	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
 	if old, err := os.ReadFile(path); err == nil {
 		bakPath := path + ".bak"
 		if err := writeTempRename(dir, bakPath, old); err != nil {
